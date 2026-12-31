@@ -2,7 +2,8 @@
 <html lang="th"><head><meta charset="utf-8">
 <script>if(/ Line\//.test(navigator.userAgent)){const u=new URL(location.href);if(!u.searchParams.has('openExternalBrowser')){u.searchParams.set('openExternalBrowser','1');location.replace(u)}}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>ร้านส้มตำลุงเล็ก (เว็บตัวอย่าง)</title>
+<meta name="somtam-lan" content="0">
+<title>ร้านส้มตำลุงเล็ก</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Charm:wght@700&family=Kanit:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -137,7 +138,13 @@ footer{max-width:1200px;margin:20px auto;padding:10px;text-align:center;color:va
 .printer-check{display:flex;align-items:flex-start;gap:8px;margin:9px 0;font-size:15px}
 .printer-check input{margin-top:5px;flex:none}
 .printer-status{margin-top:8px;padding:10px}
-@media(max-width:600px){.printer-settings .g2{grid-template-columns:1fr}}
+@media(max-width:600px){.printer-settings .g2,.printer-settings .wifi-fields{grid-template-columns:1fr}}
+.wifi-fields{grid-template-columns:2fr 1fr 1fr}
+.wifi-help{margin:10px 0;padding:10px 12px;border-radius:10px;background:var(--soft);font-size:14px}
+#wifiPrintStatus{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:10px;white-space:pre-line;overflow-wrap:anywhere;font-size:14px}
+#wifiPrintStatus[hidden]{display:none!important}
+#wifiPrintStatus.success{border-color:#2f9e44}
+#wifiPrintStatus.error{border-color:var(--warn);color:var(--warn)}
 #printError{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:100;background:var(--card);color:var(--warn);border:1px solid var(--warn);border-radius:12px;padding:12px;box-shadow:var(--shadow);width:min(560px,calc(100% - 24px));display:flex;gap:10px;align-items:center;justify-content:space-between}
 body[data-paper="58"] .sheet .receipt{width:220px;max-width:100%;font-size:12px;padding:8px}
 body[data-paper="80"] .sheet .receipt{width:320px;max-width:100%}
@@ -200,6 +207,8 @@ body[data-paper="80"] .sheet .receipt{width:320px;max-width:100%}
 #headerUser{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;max-width:100%;font-size:14px}
 #headerUser[hidden]{display:none}
 .header-user-name{font-weight:600;overflow-wrap:anywhere;max-width:200px}
+.tab-locked{opacity:.55}
+#headerUser .logout-btn{background:var(--warn);border-color:var(--warn);color:var(--card);font-weight:600;min-height:36px;padding:6px 14px}
 .user-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .user-grid .user-slot{margin-bottom:0}
 .user-grid .owner-slot{grid-column:1/-1}
@@ -209,6 +218,14 @@ body[data-paper="80"] .sheet .receipt{width:320px;max-width:100%}
  .header-user-name{max-width:none}
 }
 @media(max-width:700px){#headerUser{display:flex}#headerUser[hidden]{display:none}}
+.map.map-frame{position:relative;height:240px;overflow:hidden;padding:10px;text-align:center;box-sizing:border-box}
+.map-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0;visibility:hidden}
+.map-frame:not(.map-embedded){height:130px}
+.map-frame [hidden]{display:none!important}
+#lanStatus{font-size:12px;white-space:nowrap}
+#lanStatus[data-state=connected]{background:#2f9e4422;color:var(--fg)}
+#lanStatus[data-state=offline]{background:#c92a2a22;color:var(--warn)}
+@media(max-width:700px){#lanStatus{order:4}}
 </style>
 </head>
 <body>
@@ -221,11 +238,42 @@ body[data-paper="80"] .sheet .receipt{width:320px;max-width:100%}
 <main id="app"></main>
 <div id="modalRoot"></div>
 <div id="printArea"></div>
-<footer id="footer">เว็บตัวอย่างสำหรับนำเสนอ ข้อมูลทั้งหมดเป็นข้อมูลสมมติ</footer>
-<noscript>กรุณาเปิด JavaScript เพื่อใช้งานเว็บตัวอย่างนี้</noscript>
+<footer id="footer"></footer>
+<noscript>กรุณาเปิด JavaScript เพื่อใช้งาน</noscript>
+<script>
+(function(){
+ var meta=document.querySelector('meta[name="somtam-lan"]');
+ if(!/^https?:$/.test(location.protocol)||!meta||meta.content!=='1')return;
+ var keys={db:'somtam_lunglek_demo_v1',shop:'shopSettings',users:'shopUsers',printer:'printerSettings'};
+ function write(state){
+  Object.keys(keys).forEach(function(k){
+   if(state[k]!==null&&state[k]!==undefined)localStorage.setItem(keys[k],JSON.stringify(state[k]));
+  });
+ }
+ try{
+  var x=new XMLHttpRequest();x.open('GET','/api/state',false);x.send(null);
+  if(x.status!==200)throw new Error('HTTP '+x.status);
+  var data=JSON.parse(x.responseText);
+  var pending=null;
+  try{pending=JSON.parse(localStorage.getItem('somtam_lan_pending_v1')||'null')}catch(e){}
+  if(pending&&pending.local){
+   write(pending.local);
+   // ล้างเครื่องหมาย migration เพื่อไม่ให้เปลี่ยนข้อมูลที่นำกลับมา
+   window.__somtamLan={enabled:true,version:pending.version,state:null,pending:pending};
+  }else{
+   localStorage.removeItem('somtam_lan_pending_v1');
+   if(data.state)write(data.state);
+   window.__somtamLan={enabled:true,version:data.version||0,state:data.state||null};
+  }
+ }catch(e){
+  window.__somtamLan={enabled:false,failed:true};
+ }
+})();
+</script>
 <script>
 (function(){
 'use strict';
+if(window.__somtamLan&&window.__somtamLan.failed){document.body.innerHTML='<main style="padding:32px;font-family:sans-serif"><h2>เชื่อมต่อเครื่องหลักไม่ได้</h2><p>กรุณาตรวจสอบว่าเซิร์ฟเวอร์บนเครื่องหลักยังเปิดอยู่ แล้วรีเฟรชหน้านี้</p></main>';return}
 const KEY='somtam_lunglek_demo_v1';
 const ROLE_KEY='somtam_lunglek_role';
 const LAST_KEY='somtam_lunglek_last_order';
@@ -255,7 +303,7 @@ const OPT={
 const OPT_IDS=Object.keys(OPT);
 
 const SHOP_KEY='shopSettings';
-const SHOP_DEFAULTS={name:'ร้านส้มตำลุงเล็ก',logo:'',tagline:'แซ่บถึงใจ\nตำสดทุกครก',subtitle:'',hours:'เปิด 09:00–21:00 ทุกวัน',address:'99/9 ถนนตัวอย่าง ต.หน้าเมือง อ.เมือง จ.ราชบุรี (ตัวอย่าง)',phone:'08x-xxx-xxxx (ตัวอย่าง)',facebook:'#',line:'#',grab:'#',lineman:'#',promptpayName:'',promptpayNumber:'',logoImage:'',heroImage:'',heroTheme:'default',tableCount:'10'};
+const SHOP_DEFAULTS={name:'ร้านส้มตำลุงเล็ก',logo:'',tagline:'แซ่บถึงใจ\nตำสดทุกครก',subtitle:'',hours:'เปิด 09:00–21:00 ทุกวัน',address:'99/9 ถนนตัวอย่าง ต.หน้าเมือง อ.เมือง จ.ราชบุรี',phone:'08x-xxx-xxxx',facebook:'#',line:'#',grab:'#',lineman:'#',promptpayName:'',promptpayNumber:'',logoImage:'',heroImage:'',heroTheme:'default',tableCount:'10',mapsUrl:'',mapQuery:''};
 
 /* ---------- seed ---------- */
 function seed(){
@@ -314,7 +362,7 @@ function seed(){
  ];
  const now=Date.now();
  const news=[
-  {id:'n1',title:'โปรเปิดร้าน (ตัวอย่าง)',body:'สั่งส้มตำครบ 200 บาท รับฟรีข้าวเหนียว 1 ห่อ',date:now-2*864e5},
+  {id:'n1',title:'โปรเปิดร้าน',body:'สั่งส้มตำครบ 200 บาท รับฟรีข้าวเหนียว 1 ห่อ',date:now-2*864e5},
   {id:'n2',title:'ไก่ย่างเตาถ่าน สูตรลุงเล็ก',body:'หมักข้ามคืน ย่างวันต่อวัน หอมกลิ่นถ่าน',date:now-5*864e5},
   {id:'n3',title:'สั่งออนไลน์ได้แล้ว',body:'สั่งผ่านเว็บ เลือกรับเองที่ร้านหรือให้ส่งถึงบ้านได้',date:now-9*864e5}
  ];
@@ -425,6 +473,42 @@ if(lastShopRaw===null){
  try{const v=JSON.stringify(shopSettings);localStorage.setItem(SHOP_KEY,v);lastShopRaw=v}catch(e){}
 }
 
+/* ---------- ปรับข้อมูลเริ่มต้นที่บันทึกจากเวอร์ชันก่อน โดยคงข้อมูลที่เจ้าของแก้ไขไว้ ---------- */
+function cleanLegacyNews(d){
+ if(d&&Array.isArray(d.news)){
+  let changed=false;
+  d.news.forEach(n=>{if(n&&n.id==='n1'&&n.title==='โปรเปิดร้าน (ตัวอย่าง)'){n.title='โปรเปิดร้าน';changed=true}});
+  return changed;
+ }
+ return false;
+}
+(function cleanLegacyCustomerText(){
+ const flag='customerDisclaimerCleanup_v1';
+ try{if(localStorage.getItem(flag)==='1')return}catch(e){}
+ let shopChanged=false;
+ for(const [k,old] of Object.entries({address:SHOP_DEFAULTS.address+' (ตัวอย่าง)',phone:SHOP_DEFAULTS.phone+' (ตัวอย่าง)'})){
+  if(shopSettings[k]===old){shopSettings[k]=SHOP_DEFAULTS[k];shopChanged=true}
+ }
+ db.shop=Object.assign({},shopSettings);
+ const newsChanged=cleanLegacyNews(db);
+ try{
+  if(shopChanged){const v=JSON.stringify(shopSettings);localStorage.setItem(SHOP_KEY,v);lastShopRaw=v}
+  if(newsChanged){
+   const raw=localStorage.getItem(KEY);
+   if(raw){
+    const stored=JSON.parse(raw);
+    if(cleanLegacyNews(stored)){
+     if(stored.shop){
+      for(const k of ['address','phone'])if(stored.shop[k]===shopSettings[k]+' (ตัวอย่าง)')stored.shop[k]=shopSettings[k];
+      localStorage.setItem(KEY,JSON.stringify(stored));
+     }else localStorage.setItem(KEY,JSON.stringify(stored));
+    }
+   }
+  }
+  localStorage.setItem(flag,'1');
+ }catch(e){}
+})();
+
 function applyShop(){db.shop=Object.assign({},shopSettings)}
 function storeShop(next){
  try{
@@ -481,7 +565,7 @@ try{const th=localStorage.getItem(THEME_KEY);if(th)document.documentElement.setA
 const can={
  staff:()=>role==='staff'||role==='assistant'||role==='owner',
  cashier:()=>role==='assistant'||role==='owner',
- owner:()=>role==='assistant'||role==='owner',
+ owner:()=>role==='owner',
  reports:()=>role==='owner'
 };
 const menuById=id=>db.menu.find(m=>m.id===id);
@@ -492,7 +576,7 @@ let lastBrand='';
 function renderBranding(){
  applyShop();
  const s=db.shop;
- document.title=s.name+' (เว็บตัวอย่าง)';
+ document.title=s.name;
  const key=JSON.stringify([s.name,s.logo,s.logoImage,s.address,s.phone,s.hours]);
  if(key!==lastBrand){
   lastBrand=key;
@@ -504,7 +588,7 @@ function renderBranding(){
    h=icon+'<span class="brand-name">'+esc(s.name)+'</span>';
   }
   document.getElementById('logo').innerHTML=h;
-  document.getElementById('footer').innerHTML='<b>'+esc(s.name)+'</b><div>'+[s.address,s.phone?'โทร '+s.phone:'',s.hours].filter(Boolean).map(esc).join(' · ')+'</div><div>เว็บตัวอย่างสำหรับนำเสนอ ข้อมูลทั้งหมดเป็นข้อมูลสมมติ</div>';
+  document.getElementById('footer').innerHTML='<b>'+esc(s.name)+'</b><div>'+[s.address,s.phone?'โทร '+s.phone:'',s.hours].filter(Boolean).map(esc).join(' · ')+'</div>';
  }
 }
 renderBranding();
@@ -830,15 +914,32 @@ function renderHeaderUser(){
  box.hidden=!u;
  box.innerHTML=u?'<span class="header-user-name" title="'+esc(u.name)+'">👤 '+esc(u.name)+'</span>'
  +(u.role==='owner'?'<button class="btn sm" data-act="myPin">เปลี่ยนรหัสของฉัน</button>':'')
- +'<button class="btn sm" data-act="logout">ออกจากระบบ</button>':'';
+ +'<button class="btn sm logout-btn" data-act="logout">ออกจากระบบ</button>':'';
 }
 
 function renderTabs(){
  renderHeaderUser();
- document.getElementById('tabs').innerHTML=TABS.map(([k,l])=>'<button class="tab" role="tab" data-act="tab" data-v="'+k+'" aria-selected="'+(ui.view===k)+'">'+(k!=='customer'&&!(can[k]&&can[k]())?'🔒 ':'')+l+'</button>').join('');
+ document.getElementById('tabs').innerHTML=TABS.map(([k,l])=>{
+  const allowed=k==='customer'||(can[k]&&can[k]());
+  const locked=!!role&&!allowed;
+  return '<button class="tab'+(locked?' tab-locked':'')+'" role="tab" data-act="tab" data-v="'+k+'" aria-selected="'+(ui.view===k)+'"'+(locked?' aria-disabled="true" title="'+(k==='owner'?'เฉพาะเจ้าของร้าน':'คุณไม่มีสิทธิ์เข้าหน้านี้')+'"':'')+'>'+(!allowed?'🔒 ':'')+l+'</button>';
+ }).join('');
+}
+function showAccessLock(v){
+ const box=document.getElementById('accessMessage');
+ closeModal();
+ ui.accessLock=v;
+ const title=v==='owner'?'เฉพาะเจ้าของร้าน':v==='cashier'?'เฉพาะแคชเชียร์และเจ้าของร้าน':'คุณไม่มีสิทธิ์เข้าหน้านี้';
+ modalHTML='';
+ document.getElementById('modalRoot').innerHTML='<div class="overlay" data-act="overlay"><div class="sheet" role="dialog" aria-label="'+title+'" id="accessLock"><h2>🔒 '+title+'</h2><p>บัญชีที่เข้าสู่ระบบอยู่ไม่มีสิทธิ์เข้าหน้านี้ หากต้องการเปลี่ยนผู้ใช้ กรุณากดออกจากระบบก่อน</p><button class="btn pri" data-act="closeModal">ปิด</button></div></div>';
+ if(box)box.remove();
 }
 function goTab(v){
- if(v!=='customer'&&!can[v]()){ui.pinFor=v;ui.pinBuf='';ui.pinErr='';renderModal();return}
+ if(v!=='customer'&&!['staff','cashier','owner'].includes(v))return;
+ if(v!=='customer'&&!can[v]()){
+  if(role){showAccessLock(v);return}
+  closeModal();ui.pinFor=v;ui.pinBuf='';ui.pinErr='';renderModal();return;
+ }
  ui.view=v;ui.checkout=false;closeModal();render();
 }
 function pinKey(k){
@@ -855,37 +956,100 @@ function pinSubmit(){
  const matches=readUsers().filter(u=>u.configured&&u.active&&u.pin===pin);
  if(!matches.length){ui.pinErr='PIN ไม่ถูกต้อง';ui.pinBuf='';renderModal();return}
  if(matches.length>1){
+  if(!roleCanOpen(matches[0].role,ui.pinFor)){denyLogin(matches[0].role);return}
   ui.staffPick=matches.map(u=>u.id);ui.staffPickPin=pin;ui.pinBuf='';renderModal();return;
  }
  finishLogin(matches[0]);
 }
+function roleCanOpen(r,v){
+ if(!v||v==='customer')return true;
+ if(v==='owner')return r==='owner';
+ if(v==='cashier')return r==='owner'||r==='assistant';
+ if(v==='staff')return ['owner','assistant','staff'].includes(r);
+ return false;
+}
+function denyLogin(r){
+ ui.pinErr=ui.pinFor==='owner'?'เฉพาะเจ้าของร้าน — PIN นี้เป็นของ'+ROLE_NAME[r]+' ไม่มีสิทธิ์เข้าหน้านี้':'PIN นี้เป็นของ'+ROLE_NAME[r]+' ไม่มีสิทธิ์เข้าหน้านี้';
+ ui.pinBuf='';renderModal();
+}
 function finishLogin(u){
+ const r=u.role,want=ui.pinFor;
+ if(!roleCanOpen(r,want)){closeModal();ui.pinFor=want;denyLogin(r);return}
  const previous=currentUserId;
  setSessionUser(u);
+ markOwnerActivity(true);
  if(previous&&previous!==u.id){ui.staffCart=[];ui.staffTable=null;ui.staffBillId=null;}
- userDrafts={};
- const r=u.role;
- const want=ui.pinFor;ui.pinFor=null;ui.pinBuf='';ui.staffPick=null;ui.staffPickPin=null;
+ userDrafts={};ui.ownerTab='menu';
+ ui.pinFor=null;ui.pinBuf='';ui.staffPick=null;ui.staffPickPin=null;
  try{actx=actx||new (window.AudioContext||window.webkitAudioContext)()}catch(e){}
- if(want&&can[want]()){ui.view=want;closeModal();render();toast('เข้าสู่ระบบ: '+u.name)}
- else{closeModal();render();toast('PIN นี้เป็นของ'+ROLE_NAME[r]+' ไม่มีสิทธิ์เข้าหน้านี้')}
+ ui.view=want||'customer';closeModal();render();toast('เข้าสู่ระบบ: '+u.name);
 }
-function logout(){
+function endSession(message){
+ closeModal();
  setSessionUser(null);userDrafts={};
+ printerDraft=null;wifiTestStatus=null;shopDirty=false;cancelShopImages();
+ try{sessionStorage.removeItem(OWNER_ACTIVITY_KEY)}catch(e){}
  ui.view='customer';ui.ownerTab='menu';ui.myPin=false;ui.staffPick=null;ui.staffPickPin=null;
- ui.pinFor=null;ui.staffCart=[];ui.staffTable=null;ui.staffBillId=null;
- render();toast('ออกจากระบบแล้ว');
+ ui.pinFor=null;ui.pinBuf='';ui.staffCart=[];ui.staffTable=null;ui.staffBillId=null;
+ ui.menuEdit=null;ui.newsEdit=null;ui.cashierSel=null;ui.cashInput='';ui.payMode=null;
+ document.getElementById('printArea').innerHTML='';
+ const err=document.getElementById('printError');if(err)err.remove();
+ render();toast(message);
 }
+function logout(){endSession('ออกจากระบบแล้ว')}
+
+const OWNER_ACTIVITY_KEY='somtam_lunglek_owner_activity';
+const OWNER_IDLE_MS=5*60*1000;
+let ownerActivity=0,ownerActivitySaved=0;
+function markOwnerActivity(force=false){
+ if(role!=='owner')return;
+ ownerActivity=Date.now();
+ if(force||ownerActivity-ownerActivitySaved>1000){
+  ownerActivitySaved=ownerActivity;
+  try{sessionStorage.setItem(OWNER_ACTIVITY_KEY,String(ownerActivity))}catch(e){}
+ }
+}
+if(role==='owner'){
+ try{ownerActivity=Number(sessionStorage.getItem(OWNER_ACTIVITY_KEY))||0}catch(e){}
+}
+function checkOwnerIdle(){
+ if(role!=='owner')return false;
+ if(ownerActivity&&Date.now()-ownerActivity<OWNER_IDLE_MS)return false;
+ endSession('ออกจากระบบอัตโนมัติ เนื่องจากไม่มีการใช้งาน 5 นาที');
+ return true;
+}
+function ownerActivityEvent(e){
+ if(role!=='owner')return;
+ if(!e.isTrusted)return;
+ if(checkOwnerIdle()){
+  if(e.type==='click'||e.type==='keydown'){e.preventDefault();e.stopImmediatePropagation()}
+  return;
+ }
+ markOwnerActivity();
+}
+for(const type of ['pointerdown','keydown','input','wheel','touchstart','click'])
+ window.addEventListener(type,ownerActivityEvent,{capture:true,passive:false});
+let lastMove=0;
+window.addEventListener('pointermove',e=>{
+ if(!e.isTrusted||role!=='owner')return;
+ const now=Date.now();if(now-lastMove<1000)return;lastMove=now;
+ if(!checkOwnerIdle())markOwnerActivity();
+},{passive:true});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkOwnerIdle()});
+window.addEventListener('focus',checkOwnerIdle);
+window.addEventListener('pageshow',checkOwnerIdle);
 
 /* ---------- modal ---------- */
 let modalHTML='';
-function closeModal(){ui.myPin=false;ui.staffPick=null;ui.staffPickPin=null;ui.optFor=null;ui.cartOpen=false;ui.pinFor=null;ui.receiptFor=null;ui.payFor=null;renderModal()}
+function closeModal(){ui.accessLock=null;ui.myPin=false;ui.staffPick=null;ui.staffPickPin=null;ui.optFor=null;ui.cartOpen=false;ui.pinFor=null;ui.receiptFor=null;ui.payFor=null;renderModal()}
 function renderModal(){
  const root=document.getElementById('modalRoot');let h='';
+ if(ui.accessLock&&root.querySelector('#accessLock'))return;
  const pinDraft={};
  root.querySelectorAll('[data-pin-draft]').forEach(e=>pinDraft[e.id]=e.value);
  if(ui.myPin&&role==='owner')h=myPinModal();
  else if(ui.staffPick)h=staffPickerModal();
+ else if(ui.accessLock){return showAccessLock(ui.accessLock)}
  else if(ui.pinFor) h=pinModal();
  else if(ui.optFor) h=optModal();
  else if(ui.cartOpen) h=cartModal();
@@ -893,21 +1057,13 @@ function renderModal(){
  root.innerHTML=h?'<div class="overlay" data-act="overlay">'+h+'</div>':'';
  if(ui.myPin)root.querySelectorAll('[data-pin-draft]').forEach(e=>{if(pinDraft[e.id]!==undefined)e.value=pinDraft[e.id]});
 }
-function defaultPinHints(){
- const hints=[];
- for(const d of defaultUsers().filter(u=>u.configured)){
-  const u=readUsers().find(x=>x.id===d.id);
-  if(u&&u.configured&&u.active&&u.pin===d.pin)hints.push(esc(u.name)+' '+d.pin);
- }
- return (hints.length?hints.join(' · '):'ไม่มีการใช้ PIN เริ่มต้นแล้ว กรุณาใช้ PIN ที่ได้รับจากเจ้าของ')+'<br>';
-}
 function pinModal(){
  const keys=['1','2','3','4','5','6','7','8','9','del','0','ok'];
  return '<div class="sheet" role="dialog" aria-label="ใส่ PIN"><div class="row between"><h2>ใส่ PIN เพื่อเข้าหน้า'+esc((TABS.find(t=>t[0]===ui.pinFor)||[])[1])+'</h2><button class="btn sm" data-act="closeModal">✕</button></div>'
  +'<div class="dots" aria-label="จำนวนหลักที่ใส่">'+(ui.pinBuf.length?'●'.repeat(ui.pinBuf.length):'')+'<span class="muted">'+'○'.repeat(4-ui.pinBuf.length)+'</span></div>'
  +(ui.pinErr?'<p style="text-align:center;color:var(--warn)">'+ui.pinErr+'</p>':'')
  +'<div class="pin">'+keys.map(k=>'<button data-act="pin" data-k="'+k+'">'+(k==='del'?'⌫':k==='ok'?'ตกลง':k)+'</button>').join('')+'</div>'
- +'<div class="demo"><b>PIN เริ่มต้นสำหรับเดโม</b><br>'+defaultPinHints()+'<div class="small">เจ้าของเป็นผู้ตั้งหรือเปลี่ยน PIN ของพนักงานในหน้า จัดการผู้ใช้</div></div></div>';
+ +'<div class="small muted" style="text-align:center;margin-top:10px">'+(ui.pinFor==='owner'?'เฉพาะเจ้าของร้าน · ':'')+'กรุณาใส่ PIN 4 หลัก</div></div>';
 }
 
 /* ---------- options modal ---------- */
@@ -936,16 +1092,94 @@ function cartCount(c){return c.reduce((s,l)=>s+l.qty,0)}
 function cartTotal(c){return c.reduce((s,l)=>s+l.unit*l.qty,0)}
 function addToCart(cart,line){const key=JSON.stringify([line.menuId,line.optText]);const ex=cart.find(l=>JSON.stringify([l.menuId,l.optText])===key);if(ex)ex.qty+=line.qty;else cart.push(line)}
 
+function validGoogleMaps(value){
+ try{
+  const u=new URL(value);
+  if(!['http:','https:'].includes(u.protocol)||u.username||u.password)return false;
+  const h=u.hostname.toLowerCase();
+  if(h==='maps.app.goo.gl')return u.pathname.length>1;
+  if(h==='goo.gl')return /^\/maps(\/|$)/.test(u.pathname);
+  if(/^maps\.google\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/.test(h))return true;
+  if(/^(www\.)?google\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/.test(h))return /^\/maps(\/|$)/.test(u.pathname);
+  return false;
+ }catch(e){return false}
+}
+function googleLinkQuery(link){
+ if(!validGoogleMaps(link))return '';
+ const u=new URL(link);
+ for(const k of ['query','q','ll','daddr','destination']){
+  const v=u.searchParams.get(k);if(v)return v;
+ }
+ const pin=u.href.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
+ if(pin)return pin[1]+','+pin[2];
+ const place=u.pathname.match(/\/maps\/(?:place|search)\/([^/]+)/);
+ if(place)try{return decodeURIComponent(place[1].replace(/\+/g,' '))}catch(e){return place[1]}
+ const at=u.pathname.match(/\/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+ return at?at[1]+','+at[2]:'';
+}
+let mapProbe={ok:null,time:0,pending:null};
+const mapFailed=new Set();
+function customerMapHTML(s){
+ const link=validGoogleMaps(s.mapsUrl)?s.mapsUrl:'';
+ const fromLink=googleLinkQuery(link);
+ const explicit=String(s.mapQuery||'').trim();
+ const address=String(s.address||'').trim();
+ const query=explicit||fromLink||address||'ราชบุรี';
+ const open=link||'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(query);
+ const embed='https://maps.google.com/maps?q='+encodeURIComponent(query)+'&output=embed';
+ return '<div id="customerMap" data-key="'+esc(embed+'|'+open+'|'+address)+'" data-embed="'+esc(embed)+'">'
+ +'<div class="map map-frame"><div class="map-fallback"><div style="font-size:34px">📍</div><div><b>ตำแหน่งร้าน</b></div><div class="small">'+esc(address)+'</div></div></div>'
+ +'<a class="btn" id="openGoogleMaps" style="display:inline-block;margin-top:8px;text-decoration:none" href="'+esc(open)+'" target="_blank" rel="noopener noreferrer">🗺️ เปิดใน Google Maps</a></div>';
+}
+function probeMapConnection(){
+ if(mapProbe.pending)return mapProbe.pending;
+ if(mapProbe.ok!==null&&Date.now()-mapProbe.time<60000)return Promise.resolve(mapProbe.ok);
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),8000);
+ mapProbe.pending=fetch('https://maps.google.com/maps?q='+encodeURIComponent('ราชบุรี')+'&output=embed',{mode:'no-cors',credentials:'omit',signal:controller.signal,referrerPolicy:'no-referrer'})
+  .then(()=>true,()=>false).then(ok=>{
+   clearTimeout(timer);mapProbe={ok,time:Date.now(),pending:null};return ok;
+  });
+ return mapProbe.pending;
+}
+async function mountCustomerMap(){
+ const box=document.getElementById('customerMap');
+ if(!box||!navigator.onLine)return;
+ const src=box.dataset.embed;
+ if(mapFailed.has(src))return;
+ const frame=document.createElement('iframe');
+ frame.title='แผนที่ร้าน Google Maps';frame.referrerPolicy='no-referrer-when-downgrade';
+ frame.setAttribute('allowfullscreen','');frame.loading='eager';
+ const holder=box.querySelector('.map-frame'),fallback=holder.querySelector('.map-fallback');
+ let done=false;
+ const fail=()=>{done=true;clearTimeout(timer);frame.remove();fallback.hidden=false;holder.classList.remove('map-embedded')};
+ const timer=setTimeout(()=>{if(!done)fail()},12000);
+ frame.addEventListener('load',()=>{if(done)return;done=true;clearTimeout(timer);frame.style.visibility='visible';fallback.hidden=true;holder.classList.add('map-embedded')});
+ frame.addEventListener('error',()=>{mapFailed.add(src);fail()});
+ frame.src=src;holder.prepend(frame);
+ probeMapConnection().then(ok=>{if(!ok)fail()});
+}
+function resetCustomerMap(online){
+ mapProbe={ok:online?mapProbe.ok:false,time:online?0:Date.now(),pending:null};
+ if(online)mapFailed.clear();
+ const box=document.getElementById('customerMap');if(!box)return;
+ const temp=document.createElement('div');temp.innerHTML=customerMapHTML(db.shop);
+ box.replaceWith(temp.firstElementChild);
+ if(online)mountCustomerMap();
+}
+window.addEventListener('online',()=>resetCustomerMap(true));
+window.addEventListener('offline',()=>resetCustomerMap(false));
+
 function viewCustomer(){
  const s=db.shop;
- let h='<div class="demo">🧪 เว็บตัวอย่างสำหรับนำเสนอ · ข้อมูลร้าน เมนู และราคาเป็นข้อมูลสมมติ · ไม่มีการตัดเงินจริง</div>';
+ let h='';
  if(URL_TABLE_LOCKED)h+='<div class="demo" id="customerTableBanner">'+(isValidDineTable(URL_TABLE_RAW)?'🍽️ ทานที่ร้าน · โต๊ะ '+esc(URL_TABLE_RAW):'ลิงก์นี้ระบุโต๊ะไม่ถูกต้อง กรุณาติดต่อพนักงาน')+'</div>';
  h+='<section class="hero'+(s.heroImage?' has-image':'')+'"'+(heroStyle(s)?' style="'+esc(heroStyle(s))+'"':'')+'><div class="herotxt"><div class="hero-ident">'+heroLogo(s)+'<span>'+esc(s.name)+'</span></div>'+(s.tagline?'<h1>'+esc(s.tagline).replace(/\r?\n/g,'<br>')+'</h1>':'')+(s.subtitle?'<p class="hero-subtitle" style="white-space:pre-line">'+esc(s.subtitle)+'</p>':'')+(s.hours?'<p>🕐 '+esc(s.hours)+'</p>':'')+'<button class="btn" data-act="scrollMenu" style="margin-top:6px">ดูเมนู / สั่งอาหาร</button></div>'+(s.heroImage?'':'<div class="heroart">🥗🌶️<br>🍗🥥</div>')+'</section>';
  const last=lastOrderId&&db.orders.find(o=>o.id===lastOrderId||(o.mergedFrom||[]).includes(lastOrderId));
  if(last) h+=orderStatusCard(last);
  h+='<div class="cust2"><div class="card"><h2>ข้อมูลร้าน</h2><div>🕐 '+esc(s.hours)+'</div><div>📍 '+esc(s.address)+'</div><div>📞 '+esc(s.phone)+'</div>'
-  +'<div class="map"><div style="font-size:34px">📍</div><div><b>แผนที่ตัวอย่าง</b></div><div class="small">ใส่ลิงก์ Google Maps ของร้านจริงได้</div></div>'
-   +'<div class="chips links" style="margin-top:10px">'+shopLink('facebook','📘 Facebook')+shopLink('line','💬 LINE')+shopLink('grab','🟢 Grab')+shopLink('lineman','🟩 LINE MAN')+'</div><div class="small muted" style="margin-top:4px">'+(SHOP_LINKS.some(k=>safeLink(s[k])==='#')?'บางปุ่มเป็นลิงก์ตัวอย่าง (ยังไม่ได้ใส่ลิงก์จริง) · ':'')+'สั่งผ่าน Grab / LINE MAN หรือให้ไรเดอร์มารับที่ร้านได้</div></div>';
+  +customerMapHTML(s)
+   +'<div class="chips links" style="margin-top:10px">'+shopLink('facebook','📘 Facebook')+shopLink('line','💬 LINE')+shopLink('grab','🟢 Grab')+shopLink('lineman','🟩 LINE MAN')+'</div><div class="small muted" style="margin-top:4px">'+'สั่งผ่าน Grab / LINE MAN หรือให้ไรเดอร์มารับที่ร้านได้</div></div>';
  h+='<div class="card"><h2>ข่าวสาร / โปรโมชั่น</h2><div class="news">'+(db.news.length?db.news.map(n=>'<div style="background:var(--soft);border-radius:12px;padding:10px"><b>📢 '+esc(newsTitle(n))+'</b><div>'+esc(n.body)+'</div><div class="small muted">'+new Date(n.date).toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'numeric'})+'</div></div>').join(''):'<div class="muted">ยังไม่มีข่าวสาร</div>')+'</div></div></div>';
  h+='<div id="menuSec" class="row between"><h2>เมนู</h2><div class="chips"><button class="chip" data-act="cat" data-v="food" aria-pressed="'+(ui.cat==='food')+'">อาหาร</button><button class="chip" data-act="cat" data-v="drink" aria-pressed="'+(ui.cat==='drink')+'">เครื่องดื่ม</button></div></div>';
  const list=db.menu.filter(m=>m.cat===ui.cat);
@@ -1019,12 +1253,12 @@ function appendTableRound(o,table,items,orderedBy,customer){
  if(o){
   makeRoundBill(o);
   o.rounds.forEach(consumeRound);
-  round={no:o.rounds.length+1,sentAt:Date.now(),items,stockDeducted:false,orderedBy};
+  round={rid:uid('r'),no:o.rounds.length+1,sentAt:Date.now(),items,stockDeducted:false,orderedBy};
   o.rounds.push(round);o.status=0;
  }else{
   o=newOrder(db,{source:'instore',items:cloneOrderItems(items)});
   o.table=String(table);
-  round={no:1,sentAt:o.createdAt,items,stockDeducted:false,orderedBy};
+  round={rid:uid('r'),no:1,sentAt:o.createdAt,items,stockDeducted:false,orderedBy};
   o.rounds=[round];db.orders.push(o);
  }
  if(customer)round.customerName=customer.name||'';
@@ -1363,12 +1597,12 @@ function receiptLines(items){
  return items.map(l=>'<div class="l"><span>'+esc(l.name)+' × '+l.qty+(l.optText?'<br><small>'+esc(l.optText)+'</small>':'')+'</span><span>'+baht(l.unit*l.qty)+'</span></div>').join('');
 }
 function receiptHTML(o){
- return '<div class="receipt"><div class="c">'+(db.shop.logoImage?'<img class="receipt-logo" src="'+esc(db.shop.logoImage)+'" alt="โลโก้ร้าน">':db.shop.logo?'<div style="font-size:24px">'+esc(db.shop.logo)+'</div>':'')+'<b>'+esc(db.shop.name)+'</b><br><span style="font-size:12px">'+esc(db.shop.address)+'<br>โทร '+esc(db.shop.phone)+'</span><br><b>ใบเสร็จรับเงิน</b><br><span style="font-size:12px">(ตัวอย่าง)</span></div>'
+ return '<div class="receipt"><div class="c">'+(db.shop.logoImage?'<img class="receipt-logo" src="'+esc(db.shop.logoImage)+'" alt="โลโก้ร้าน">':db.shop.logo?'<div style="font-size:24px">'+esc(db.shop.logo)+'</div>':'')+'<b>'+esc(db.shop.name)+'</b><br><span style="font-size:12px">'+esc(db.shop.address)+'<br>โทร '+esc(db.shop.phone)+'</span><br><b>ใบเสร็จรับเงิน</b></div>'
  +'<div class="l"><span>เลขที่ '+esc(o.no)+'</span><span>'+fmtDT(o.paidAt||o.createdAt)+'</span></div><div>'+orderWhere(o)+'</div><hr>'
  +(o.rounds?o.rounds.map(r=>'<div style="font-size:12px;margin:5px 0 2px"><b>รอบที่ '+r.no+'</b> · '+fmtT(r.sentAt)+(r.takenBy?' · '+esc(r.takenBy.name):'')+'</div>'+receiptLines(r.items)).join(''):receiptLines(o.items))
  +'<hr><div class="l"><b>รวมทั้งสิ้น</b><b>'+baht(o.total)+' บาท</b></div>'
  +(o.paid?'<div class="l"><span>ชำระโดย</span><span>'+PAY[o.payment]+'</span></div>'+(o.payment==='cash'?'<div class="l"><span>รับเงิน</span><span>'+baht(o.cashReceived)+'</span></div><div class="l"><span>เงินทอน</span><span>'+baht(o.change)+'</span></div>':''):'<div class="c">** ยังไม่ชำระเงิน **</div>')
- +orderUsersHTML(o)+(o.payment==='promptpay'||(!o.paid&&o.payPref==='promptpay')?promptPayInfo():'')+'<div class="c" style="margin-top:6px">ขอบคุณที่ใช้บริการครับ<br><small>เว็บตัวอย่าง ข้อมูลสมมติ</small></div></div>';
+ +orderUsersHTML(o)+(o.payment==='promptpay'||(!o.paid&&o.payPref==='promptpay')?promptPayInfo():'')+'<div class="c" style="margin-top:6px">ขอบคุณที่ใช้บริการครับ</div></div>';
 }
 function receiptModal(){
  const o=db.orders.find(x=>x.id===ui.receiptFor);if(!o)return '';
@@ -1377,16 +1611,16 @@ function receiptModal(){
 
 /* ---------- owner ---------- */
 function viewOwner(){
+ if(role!=='owner')return '';
  const tabs=[['menu','เมนู'],['news','ข่าวสาร/โปรโมชั่น'],['stock','สต็อกวัตถุดิบ']];
  if(can.reports())tabs.push(['reports','รายงาน']);
  if(role==='owner'){tabs.push(['shop','ตั้งค่าร้าน']);tabs.push(['users','จัดการผู้ใช้']);tabs.push(['printer','ตั้งค่าเครื่องพิมพ์']);}
  if(!tabs.some(t=>t[0]===ui.ownerTab))ui.ownerTab='menu';
  let h='<div class="row between"><h2>เจ้าของ (หลังบ้าน)</h2><span class="badge">ผู้ใช้: '+ROLE_NAME[role]+'</span></div>';
- if(role==='assistant')h+='<div class="demo">ผู้ช่วย: แก้เมนูและสต็อกได้ แต่ไม่เห็นรายงานการเงิน</div>';
  h+='<div class="subtabs">'+tabs.map(([k,l])=>'<button class="chip" data-act="otab" data-v="'+k+'" aria-pressed="'+(ui.ownerTab===k)+'">'+l+'</button>').join('')+'</div>';
  if(ui.ownerTab==='menu')h+=ownerMenu();
  else if(ui.ownerTab==='news')h+=ownerNews();
- else if(ui.ownerTab==='shop'&&role==='owner')h+=ownerShop();
+ else if(ui.ownerTab==='shop'&&role==='owner')h+=ownerShop()+lanOwnerPanel();
  else if(ui.ownerTab==='users'&&role==='owner')h+=ownerUsers();
  else if(ui.ownerTab==='printer'&&role==='owner')h+=ownerPrinter();
  else if(ui.ownerTab==='stock')h+=ownerStock();
@@ -1531,6 +1765,8 @@ function ownerShop(){
  +field('phone','เบอร์โทร',{max:60})
  +'<label class="f" style="grid-column:1/-1">จำนวนโต๊ะ (1–100 ไม่รวมกลับบ้าน)<input type="number" min="1" max="100" step="1" id="shop-tableCount" data-shop="tableCount" value="'+esc(s.tableCount||'10')+'"></label>'
  +field('address','ที่อยู่',{full:true,max:240})
+ +field('mapsUrl','ลิงก์ Google Maps',{full:true,max:1000})
+ +'<label class="f" style="grid-column:1/-1">พิกัด/คำค้นแผนที่ (ไม่ใส่ก็ได้)<input id="shop-mapQuery" data-shop="mapQuery" maxlength="300" value="'+esc(s.mapQuery||'')+'" placeholder="ราชบุรี"><span class="small muted">วางลิงก์จาก Google Maps > แชร์ ได้เลย หากใช้ลิงก์แบบย่อ แนะนำให้ใส่พิกัด เช่น 13.5283,99.8134 หรือชื่อสถานที่ เพื่อให้แผนที่ที่แสดงในเว็บตรงกับร้าน</span></label>'
  +'</div><div class="small muted" style="margin-top:4px">โลโก้สำรอง: ใช้เมื่อไม่มีรูปอัปโหลด ถ้าเว้นว่างจะใช้ไอคอนครกเดิม · คำโปรยหน้าปก: กด Enter เพื่อขึ้นบรรทัดใหม่</div>'
  +'<h3 style="margin-top:16px">รูปโลโก้และภาพพื้นหลังหน้าปก</h3><div class="small muted">ระบบจะย่อขนาดรูปให้อัตโนมัติ กดบันทึกการตั้งค่าร้านเพื่อใช้งาน</div><div class="grid g2">'+uploadBox('logoImage')+uploadBox('heroImage')+'</div>'
  +'<label class="f">สีพื้นหลังหน้าปก (ใช้เมื่อไม่มีรูปพื้นหลัง)<select id="shop-heroTheme" data-shop="heroTheme">'+Object.keys(HERO_THEMES).map(k=>'<option value="'+k+'"'+(s.heroTheme===k?' selected':'')+'>'+HERO_THEMES[k][0]+'</option>').join('')+'</select></label>'
@@ -1616,7 +1852,9 @@ function splitBar(a,b,la,lb){
  * ========================================================================== */
 const PRINTER_KEY='printerSettings';
 const PRINTER_DEFAULTS={mode:'browser',paper:'80',autoKitchen:false,autoBill:false,copies:1,
- baudRate:9600,cut:true,url:'',format:'json',headerName:'Authorization',token:''};
+ baudRate:9600,cut:true,url:'',format:'json',headerName:'Authorization',token:'',
+ wifiIp:'',wifiPort:'80',wifiBrand:'epson',wifiProtocol:'http',wifiContent:'image',
+ wifiBridgeUrl:'',wifiBridgeCustom:'false',wifiBridgeFormat:'json',wifiBridgeHeader:'Authorization',wifiBridgeToken:''};
 const printDrivers={};
 function registerPrintDriver(id,driver){printDrivers[id]=Object.assign({id},driver)}
 function normalizePrinter(src){
@@ -1629,6 +1867,13 @@ function normalizePrinter(src){
   const b=Number(src.baudRate);if([9600,19200,38400,57600,115200].includes(b))p.baudRate=b;
   for(const k of ['url','headerName','token'])if(typeof src[k]==='string')p[k]=src[k];
   if(['json','text'].includes(src.format))p.format=src.format;
+  for(const k of ['wifiIp','wifiBridgeUrl','wifiBridgeHeader','wifiBridgeToken'])if(typeof src[k]==='string')p[k]=src[k];
+  if(validWifiPort(src.wifiPort))p.wifiPort=String(Number(src.wifiPort));
+  if(['epson','star','bridge'].includes(src.wifiBrand))p.wifiBrand=src.wifiBrand;
+  if(['http','https'].includes(src.wifiProtocol))p.wifiProtocol=src.wifiProtocol;
+  if(['image','text'].includes(src.wifiContent))p.wifiContent=src.wifiContent;
+  if(['json','text'].includes(src.wifiBridgeFormat))p.wifiBridgeFormat=src.wifiBridgeFormat;
+  p.wifiBridgeCustom=String(src.wifiBridgeCustom)==='true'?'true':'false';
  }
  return p;
 }
@@ -1908,6 +2153,182 @@ registerPrintDriver('network',{
  }
 });
 
+/* ---------- เครื่องพิมพ์ Wi-Fi / LAN ---------- */
+function validWifiIP(ip){
+ const parts=String(ip||'').trim().split('.');
+ return parts.length===4&&parts.every(x=>/^(0|[1-9][0-9]{0,2})$/.test(x)&&Number(x)<=255);
+}
+function validWifiPort(port){
+ return /^[0-9]+$/.test(String(port||''))&&Number(port)>=1&&Number(port)<=65535;
+}
+function wifiDefaultPort(brand,protocol){
+ return brand==='bridge'?'8080':protocol==='https'?'443':'80';
+}
+function wifiGeneratedBridge(p){
+ return validWifiIP(p.wifiIp)&&validWifiPort(p.wifiPort)?p.wifiProtocol+'://'+String(p.wifiIp).trim()+':'+Number(p.wifiPort):'';
+}
+function wifiValidation(p){
+ if(!validWifiIP(p.wifiIp))return 'กรุณาใส่ IP ของเครื่องพิมพ์ให้ถูกต้อง เช่น 192.168.1.100';
+ if(!validWifiPort(p.wifiPort))return 'พอร์ตต้องเป็นตัวเลข 1–65535';
+ if(p.wifiBrand==='bridge'&&!validPrinterURL(p.wifiBridgeUrl||wifiGeneratedBridge(p)))return 'กรุณาระบุ URL ของโปรแกรมกลางที่ขึ้นต้นด้วย http:// หรือ https://';
+ return '';
+}
+function wifiURL(p){
+ const err=wifiValidation(p);if(err)throw new Error(err);
+ const base=p.wifiProtocol+'://'+String(p.wifiIp).trim()+':'+Number(p.wifiPort);
+ if(p.wifiBrand==='epson')return base+'/cgi-bin/epos/service.cgi?devid=local_printer&timeout=10000';
+ if(p.wifiBrand==='star')return base+'/StarWebPRNT/SendMessage';
+ return p.wifiBridgeUrl||wifiGeneratedBridge(p);
+}
+function printXML(s){
+ return String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+}
+function printBase64(bytes){
+ let s='';
+ for(let i=0;i<bytes.length;i+=4096)s+=String.fromCharCode(...bytes.subarray(i,i+4096));
+ return btoa(s);
+}
+function starPrintText(text){
+ return String(text).split('\n').map(line=>printXML(line.replace(/\\/g,'\\x5c'))).join('\\x0a')+'\\x0a';
+}
+async function wifiPrintXML(job,p){
+ const epson=p.wifiBrand==='epson';
+ let body='';
+ if(p.wifiContent==='text'){
+  body=epson?'<text>'+printXML(job.text)+'</text><feed line="1"/>':'<text>'+starPrintText(job.text)+'</text>';
+ }else{
+  // ใช้ภาพขาวดำชุดเดียวกับ ESC/POS เพื่อรักษารูปสระและวรรณยุกต์ภาษาไทย
+  const bytes=await escPosBytes(job,Object.assign({},p,{cut:false}));
+  let pos=2;
+  while(pos+8<=bytes.length&&bytes[pos]===0x1d&&bytes[pos+1]===0x76&&bytes[pos+2]===0x30&&bytes[pos+3]===0){
+   const width=bytes[pos+4]+(bytes[pos+5]<<8),height=bytes[pos+6]+(bytes[pos+7]<<8);
+   const start=pos+8,end=start+width*height;
+   const tag=epson?'image':'bitimage';
+   body+='<'+tag+' width="'+(width*8)+'" height="'+height+'"'+(epson?' color="color_1" mode="mono"':'')+'>'+printBase64(bytes.subarray(start,end))+'</'+tag+'>';
+   pos=end;
+  }
+ }
+ if(epson){
+  body+='<feed line="'+(p.cut?1:3)+'"/>'+(p.cut?'<cut type="feed"/>':'');
+  return '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><epos-print xmlns="http://www.epson-pos.com/schemas/2011/03/epos-print">'+body+'</epos-print></s:Body></s:Envelope>';
+ }
+ body+=p.cut?'<cutpaper feed="true" type="partial"/>':'<feed line="3"/>';
+ return '<?xml version="1.0" encoding="utf-8"?><root>'+body+'</root>';
+}
+function wifiHelp(p,url){
+ let lines=[
+  'ตรวจสอบว่าใส่ IP และพอร์ตถูกต้อง และเครื่องพิมพ์เปิดอยู่',
+  'คอมพิวเตอร์หรือมือถือต้องอยู่ Wi-Fi/LAN เดียวกับเครื่องพิมพ์ และเครือข่ายต้องไม่แยกอุปกรณ์ออกจากกัน (เช่น Wi-Fi สำหรับแขก)',
+  p.wifiBrand==='bridge'?'ตรวจสอบว่าโปรแกรมกลางทำงานอยู่และอนุญาต CORS':'ตรวจสอบรุ่นและเปิดใช้งาน '+(p.wifiBrand==='epson'?'ePOS-Print':'Star WebPRNT')+' ที่เครื่องพิมพ์ รวมถึงอนุญาตการเชื่อมต่อจากเว็บ (CORS)',
+  'หากเบราว์เซอร์ขอสิทธิ์เข้าถึงเครือข่ายภายใน ให้อนุญาตสำหรับเว็บนี้'
+ ];
+ if(location.protocol==='https:'&&url.startsWith('http:'))lines.unshift('หน้าเว็บนี้เปิดผ่าน HTTPS แต่เครื่องพิมพ์ใช้ HTTP เบราว์เซอร์จะบล็อกการเชื่อมต่อ (mixed content) ให้เปิดไฟล์ index.html ในเครื่องโดยตรงหรือเปิดเว็บผ่าน HTTP ในเครือข่ายร้าน ส่วน GitHub Pages ผ่าน HTTPS อาจถูกบล็อก เว้นแต่เครื่องพิมพ์รองรับ HTTPS/ePOS SSL และเบราว์เซอร์เชื่อถือใบรับรอง');
+ else if(url.startsWith('https:'))lines.push('หากใช้ HTTPS ตรวจสอบว่าเครื่องพิมพ์หรือโปรแกรมกลางรองรับ HTTPS และเบราว์เซอร์เชื่อถือใบรับรอง');
+ return lines.map(x=>'• '+x).join('\n');
+}
+registerPrintDriver('wifi',{
+ label:'เครื่องพิมพ์ Wi-Fi / LAN (ใส่ IP)',
+ supported:()=>typeof window.fetch==='function',
+ async print(job,p){
+  const url=wifiURL(p);
+  if(p.wifiBrand==='bridge'){
+   try{
+    await printDrivers.network.print(job,Object.assign({},p,{url,format:p.wifiBridgeFormat,headerName:p.wifiBridgeHeader||'Authorization',token:p.wifiBridgeToken}));
+   }catch(e){throw new Error((e.message||e)+'\n'+wifiHelp(p,url))}
+   return;
+  }
+  const body=await wifiPrintXML(job,p);
+  for(let copy=0;copy<p.copies;copy++){
+   const controller=new AbortController();
+   const timer=setTimeout(()=>controller.abort(),15000);
+   try{
+    const response=await fetch(url,{method:'POST',headers:{'Content-Type':'text/xml; charset=utf-8'},body,signal:controller.signal,credentials:'omit'});
+    if(!response.ok)throw new Error('เครื่องพิมพ์ตอบกลับ HTTP '+response.status+'\n'+wifiHelp(p,url));
+    const xml=new DOMParser().parseFromString(await response.text(),'application/xml');
+    let success='',code='';
+    if(!xml.getElementsByTagName('parsererror').length){
+     if(p.wifiBrand==='epson'){
+      const el=xml.getElementsByTagNameNS('*','response')[0];
+      if(el){success=el.getAttribute('success')||'';code=el.getAttribute('code')||''}
+     }else if(xml.documentElement&&xml.documentElement.localName==='root'){
+      const el=xml.getElementsByTagName('success')[0],c=xml.getElementsByTagName('code')[0];
+      if(el)success=el.textContent.trim();
+      if(c)code=c.textContent.trim();
+     }
+    }
+    if(success!=='true'||(p.wifiBrand==='star'&&code&&code!=='0')){
+     if(!success)throw new Error('อุปกรณ์ตอบกลับแต่ไม่ใช่ผลลัพธ์จากเครื่องพิมพ์ที่เลือก ตรวจสอบยี่ห้อ IP และพอร์ต\n'+wifiHelp(p,url));
+     throw new Error('เครื่องพิมพ์แจ้งว่าพิมพ์ไม่สำเร็จ'+(code?' (รหัส '+code+')':'')+' กรุณาตรวจสอบกระดาษ ฝาครอบเครื่องพิมพ์ และว่าเครื่องพิมพ์ถูกใช้งานอยู่หรือไม่');
+    }
+   }catch(e){
+    let message;
+    if(e.name==='AbortError')message='เครื่องพิมพ์ไม่ตอบกลับภายใน 15 วินาที\n'+wifiHelp(p,url);
+    else if(e instanceof TypeError)message='เชื่อมต่อเครื่องพิมพ์ไม่ได้หรือเบราว์เซอร์ไม่อนุญาตให้อ่านผลลัพธ์\n'+wifiHelp(p,url);
+    else message=e.message||String(e);
+    if(copy>0)message='พิมพ์สำเร็จ '+copy+' จาก '+p.copies+' ฉบับ\n'+message;
+    throw new Error(message);
+   }finally{clearTimeout(timer)}
+  }
+ }
+});
+
+let wifiTestStatus=null;
+function wifiStatusHTML(){
+ if(!wifiTestStatus)return '<div id="wifiPrintStatus" role="status" aria-live="polite" hidden></div>';
+ return '<div id="wifiPrintStatus" role="status" aria-live="polite" class="'+(wifiTestStatus.state==='error'?'error':wifiTestStatus.state==='success'?'success':'')+'">'+esc(wifiTestStatus.message)+'</div>';
+}
+function setWifiTestStatus(state,message){
+ wifiTestStatus={state,message};
+ const el=document.getElementById('wifiPrintStatus');
+ if(el&&role==='owner'){
+  el.hidden=false;el.className=state==='error'?'error':state==='success'?'success':'';el.textContent=message;
+ }
+}
+function wifiPrinterPanel(p){
+ const opt=(v,l,cur)=>'<option value="'+v+'"'+(String(cur)===v?' selected':'')+'>'+l+'</option>';
+ const bridge=p.wifiBridgeUrl||wifiGeneratedBridge(p);
+ let h='<div data-printer-panel="wifi" id="wifiPrinter"><h3 style="margin-top:14px">เครื่องพิมพ์ Wi-Fi / LAN</h3>'
+ +'<div class="wifi-help">ต่อ Wi-Fi ที่ตัวเครื่องพิมพ์ครั้งแรกผ่านคู่มือ/แอปของยี่ห้อ แล้วกดพิมพ์หน้าตั้งค่า (self-test) เพื่อดูเลข IP มาใส่ตรงนี้; แนะนำตั้ง IP คงที่ในเราเตอร์</div>'
+ +'<label class="f">ยี่ห้อ / รูปแบบเครื่องพิมพ์<select data-printer="wifiBrand">'+opt('epson','Epson ePOS-Print (TM-m30 / TM-T82X ฯลฯ)',p.wifiBrand)+opt('star','Star WebPRNT',p.wifiBrand)+opt('bridge','อื่น ๆ ผ่านโปรแกรมกลาง',p.wifiBrand)+'</select></label>'
+ +'<div class="grid wifi-fields"><label class="f">IP ของเครื่องพิมพ์<input data-printer="wifiIp" inputmode="decimal" value="'+esc(p.wifiIp)+'" placeholder="192.168.1.100" autocomplete="off"></label>'
+ +'<label class="f">พอร์ต<input type="number" min="1" max="65535" step="1" data-printer="wifiPort" value="'+esc(p.wifiPort)+'"></label>'
+ +'<label class="f">โปรโตคอล<select data-printer="wifiProtocol">'+opt('http','HTTP',p.wifiProtocol)+opt('https','HTTPS',p.wifiProtocol)+'</select></label></div>'
+ +'<div data-wifi-direct><label class="f">รูปแบบการพิมพ์<select data-printer="wifiContent">'+opt('image','ภาพ (แนะนำสำหรับภาษาไทยและโลโก้)',p.wifiContent)+opt('text','ข้อความ',p.wifiContent)+'</select></label>'
+ +'<p class="small muted">ค่าเริ่มต้นคือ HTTP พอร์ต 80 และ HTTPS พอร์ต 443 หากเลือกข้อความ ภาษาไทยอาจแสดงผิดเพี้ยนขึ้นอยู่กับรุ่นเครื่องพิมพ์ ต้องเปิด ePOS-Print หรือ WebPRNT ในเครื่องพิมพ์ก่อน</p></div>'
+ +'<div data-wifi-bridge><label class="f">URL ของโปรแกรมกลาง<input type="url" data-printer="wifiBridgeUrl" value="'+esc(bridge)+'" placeholder="ใส่ IP แล้วระบบจะสร้าง URL ให้อัตโนมัติ"></label>'
+ +'<input type="hidden" data-printer="wifiBridgeCustom" value="'+(String(p.wifiBridgeCustom)==='true'?'true':'false')+'">'
+ +'<label class="f">รูปแบบข้อมูล POST<select data-printer="wifiBridgeFormat">'+opt('json','JSON (มีทั้งข้อมูลข้อความและ HTML)',p.wifiBridgeFormat)+opt('text','ข้อความล้วน (plain text)',p.wifiBridgeFormat)+'</select></label>'
+ +'<div class="grid g2"><label class="f">ชื่อ Header ของโปรแกรมกลาง<input data-printer="wifiBridgeHeader" value="'+esc(p.wifiBridgeHeader)+'" placeholder="Authorization"></label>'
+ +'<label class="f">Token ของโปรแกรมกลาง (ไม่ใส่ก็ได้)<input type="password" autocomplete="off" data-printer="wifiBridgeToken" value="'+esc(p.wifiBridgeToken)+'"></label></div>'
+ +'<p class="small muted">เปลี่ยนค่านี้ได้หากโปรแกรมกลางใช้เส้นทางอื่น เช่น /print หรือล้างช่องนี้แล้วบันทึกเพื่อกลับไปใช้ URL ที่สร้างจาก IP โปรแกรมกลางต้องรับ POST และอนุญาต CORS เบราว์เซอร์ส่งคำสั่ง TCP พอร์ต 9100 โดยตรงไม่ได้</p></div>'
+ +'<p class="small muted">สามารถเปิดไฟล์ index.html ในเครื่องโดยตรงหรือเปิดเว็บผ่าน HTTP ในเครือข่ายร้านได้ หากเปิดจาก GitHub Pages (HTTPS) เบราว์เซอร์อาจบล็อกการพิมพ์ไปยังเครื่องพิมพ์ HTTP เว้นแต่เครื่องพิมพ์รองรับ HTTPS/ePOS SSL</p></div>';
+ return h;
+}
+function updateWifiPanels(){
+ const root=document.getElementById('printerSettings');if(!root)return;
+ const brand=root.querySelector('[data-printer="wifiBrand"]');if(!brand)return;
+ root.querySelector('[data-wifi-direct]').hidden=brand.value==='bridge';
+ root.querySelector('[data-wifi-bridge]').hidden=brand.value!=='bridge';
+ root.dataset.wifiBrand=brand.value;
+ root.dataset.wifiProtocol=root.querySelector('[data-printer="wifiProtocol"]').value;
+}
+function onWifiPrinterInput(e){
+ const root=document.getElementById('printerSettings');
+ if(role!=='owner'||!root||!root.contains(e.target))return;
+ const k=e.target.dataset.printer;
+ if(!['wifiBrand','wifiIp','wifiPort','wifiProtocol','wifiBridgeUrl'].includes(k))return;
+ const f=name=>root.querySelector('[data-printer="'+name+'"]');
+ if(k==='wifiBrand'||k==='wifiProtocol'){
+  const old=wifiDefaultPort(root.dataset.wifiBrand,root.dataset.wifiProtocol);
+  const next=wifiDefaultPort(f('wifiBrand').value,f('wifiProtocol').value);
+  if(String(f('wifiPort').value)===old)f('wifiPort').value=next;
+ }
+ if(k==='wifiBridgeUrl')f('wifiBridgeCustom').value=f('wifiBridgeUrl').value.trim()?'true':'false';
+ else if(f('wifiBridgeCustom').value!=='true')f('wifiBridgeUrl').value=wifiGeneratedBridge(printerFormValues());
+ printerDraft=printerFormValues();
+ updatePrinterPanels();
+}
+
 Object.values(printDrivers).forEach(d=>{if(d.connect)d.print=directPrint(d.id)});
 
 let printQueue=Promise.resolve(),lastPrintError='';
@@ -1921,6 +2342,7 @@ function printErrorBox(message){
 // งานพิมพ์เข้าคิวเรียงกัน เพื่อไม่ให้เนื้อหาในพื้นที่พิมพ์ทับกัน
 // หากพิมพ์ล้มเหลว ออเดอร์หรือการชำระเงินที่บันทึกแล้วจะไม่ถูกยกเลิก
 function printJob(type,data){
+ checkOwnerIdle();
  let job,p;
  try{
   const customerAuto=type==='kitchen'&&data&&data.customerAuto===true&&data.round&&data.round.orderedBy==='customer'&&readPrinterSettings().autoKitchen;
@@ -1929,15 +2351,24 @@ function printJob(type,data){
   if(type==='test')p.copies=1;
   job=buildPrintJob(type,data||{});
  }catch(e){printErrorBox('พิมพ์ไม่สำเร็จ: '+e.message);return Promise.resolve(false)}
+ const wifiTest=type==='test'&&p.mode==='wifi'&&data&&data.wifiTestId;
  const run=async()=>{
   try{
    const d=printDrivers[p.mode];
    if(!d)throw new Error('ไม่พบโหมดเครื่องพิมพ์');
    await d.print(job,p);
    const old=document.getElementById('printError');if(old)old.remove();lastPrintError='';
-   if(p.mode!=='browser')toast('ส่งงานไปเครื่องพิมพ์แล้ว');
+   if(wifiTest){
+    if(wifiTestStatus&&wifiTestStatus.id===data.wifiTestId)setWifiTestStatus('success',p.wifiBrand==='bridge'
+     ?'ส่งงานทดสอบสำเร็จ: โปรแกรมกลาง '+wifiURL(p)+' รับงานพิมพ์แล้ว กรุณาตรวจสอบว่ากระดาษออกจากเครื่องพิมพ์'
+     :'ทดสอบพิมพ์สำเร็จ: เครื่องพิมพ์ '+p.wifiIp+' ยืนยันว่างานพิมพ์เสร็จแล้ว');
+   }else if(p.mode!=='browser')toast('ส่งงานไปเครื่องพิมพ์แล้ว');
    return true;
   }catch(e){
+   if(wifiTest&&wifiTestStatus&&wifiTestStatus.id===data.wifiTestId){
+    setWifiTestStatus('error','ทดสอบพิมพ์ไม่สำเร็จ: '+(e.message||e));
+    if(role==='owner'&&document.getElementById('wifiPrintStatus'))return false;
+   }
    printErrorBox('พิมพ์ไม่สำเร็จ: '+(e.message||e)+(type==='test'?'':' — ออเดอร์ยังบันทึกอยู่ สามารถพิมพ์ซ้ำได้'));
    return false;
   }
@@ -1989,23 +2420,39 @@ function ownerPrinter(){
  +'<label class="f">Token (ไม่ใส่ก็ได้)<input type="password" autocomplete="off" data-printer="token" value="'+esc(p.token)+'"></label></div>'
  +'<p class="small muted">โปรแกรมปลายทางต้องรับ POST และอนุญาต CORS ไม่สามารถใช้คำสั่ง TCP พอร์ต 9100 โดยตรงได้ RawBT หรือ PrintNode ต้องมีโปรแกรมตัวกลางที่รับรูปแบบนี้ รูปแบบ JSON: โปรแกรมปลายทางต้องอ่านค่า copies เพื่อพิมพ์หลายสำเนา</p></div>';
 
+ h+=wifiPrinterPanel(p);
  h+='<h3 style="margin-top:16px">การพิมพ์อัตโนมัติ</h3>'
  +check('autoKitchen','พิมพ์ใบสั่งครัวอัตโนมัติทุกครั้งที่พนักงานส่งออเดอร์แต่ละรอบ')
  +check('autoBill','พิมพ์ใบเสร็จอัตโนมัติเมื่อชำระเงิน')
  +'<label class="f" style="max-width:180px">จำนวนสำเนา<input type="number" min="1" max="10" step="1" data-printer="copies" value="'+esc(p.copies)+'"></label>'
- +'<div style="margin-top:8px">'+check('cut','ตัดกระดาษอัตโนมัติ (เฉพาะ ESC/POS)')+'</div>'
+ +'<div style="margin-top:8px">'+check('cut','ตัดกระดาษอัตโนมัติ (ESC/POS, Epson ePOS-Print และ Star WebPRNT)')+'</div>'
  +'<div class="row" style="margin-top:16px"><button class="btn pri" data-act="printerSave">บันทึกการตั้งค่าเครื่องพิมพ์</button><button class="btn" data-act="printerTest">ทดสอบพิมพ์</button><button class="btn" data-act="printerReset">↺ คืนค่าเริ่มต้นเครื่องพิมพ์</button></div>'
- +'<div class="small muted" style="margin-top:6px">กดทดสอบพิมพ์เพื่อบันทึกค่าในหน้านี้และพิมพ์ทดสอบ 1 ฉบับ</div></div>';
+ +'<div class="small muted" style="margin-top:6px">กดทดสอบพิมพ์เพื่อบันทึกค่าในหน้านี้และพิมพ์ทดสอบ 1 ฉบับ</div>'+wifiStatusHTML()+'</div>';
  return h;
 }
 function updatePrinterPanels(){
  const mode=document.getElementById('printer-mode');if(!mode)return;
  document.querySelectorAll('[data-printer-panel]').forEach(p=>p.hidden=p.dataset.printerPanel!==mode.value);
+ updateWifiPanels();
 }
 function commitPrinterForm(){
+ checkOwnerIdle();
  if(role!=='owner'){toast('เฉพาะเจ้าของเท่านั้นที่ตั้งค่าเครื่องพิมพ์ได้');return false}
  const p=printerFormValues();
  for(const k of ['url','headerName','token'])p[k]=String(p[k]||'').trim();
+ for(const k of ['wifiIp','wifiPort','wifiBridgeUrl','wifiBridgeHeader','wifiBridgeToken'])p[k]=String(p[k]||'').trim();
+ if(p.mode==='wifi'){
+  const error=wifiValidation(p);
+  if(error){toast(error);return false}
+  if(p.wifiBridgeCustom!=='true'||!p.wifiBridgeUrl){
+   p.wifiBridgeUrl=wifiGeneratedBridge(p);p.wifiBridgeCustom='false';
+  }
+  if(!p.wifiBridgeHeader)p.wifiBridgeHeader='Authorization';
+  try{new Headers({[p.wifiBridgeHeader]:p.wifiBridgeToken?((/^(Bearer|Basic|Token)\s/i.test(p.wifiBridgeToken)||p.wifiBridgeHeader.toLowerCase()!=='authorization')?p.wifiBridgeToken:'Bearer '+p.wifiBridgeToken):''})}
+  catch(e){
+   if(p.wifiBrand==='bridge'){toast('ชื่อ Header หรือ Token ของโปรแกรมกลางไม่ถูกต้อง');return false}
+  }
+ }
  const copies=Number(p.copies);
  if(!Number.isInteger(copies)||copies<1||copies>10){toast('จำนวนสำเนาต้องเป็นจำนวนเต็ม 1–10');return false}
  if(p.mode==='network'&&!validPrinterURL(p.url)){toast('กรุณาระบุ URL http:// หรือ https://');return false}
@@ -2018,19 +2465,33 @@ function commitPrinterForm(){
 }
 function rememberPrinterDraft(e){
  if(role==='owner'&&e.target.closest&&e.target.closest('#printerSettings')){
-  printerDraft=printerFormValues();updatePrinterPanels();
+  printerDraft=printerFormValues();onWifiPrinterInput(e);updatePrinterPanels();
  }
 }
 document.addEventListener('input',rememberPrinterDraft);
 document.addEventListener('change',rememberPrinterDraft);
 
 const printerActions={
- printerSave:()=>{if(commitPrinterForm()){render();toast('บันทึกการตั้งค่าเครื่องพิมพ์แล้ว')}},
- printerTest:()=>{if(commitPrinterForm()){render();printJob('test',{})}},
+ printerSave:()=>{if(commitPrinterForm()){wifiTestStatus=null;render();toast('บันทึกการตั้งค่าเครื่องพิมพ์แล้ว')}},
+ printerTest:()=>{
+  const form=document.getElementById('printerSettings')?printerFormValues():null;
+  if(!commitPrinterForm()){
+   if(form&&form.mode==='wifi'&&role==='owner'&&wifiValidation(form))setWifiTestStatus('error','ทดสอบพิมพ์ไม่สำเร็จ: '+wifiValidation(form));
+   return;
+  }
+  const p=readPrinterSettings();
+  wifiTestStatus=null;
+  if(p.mode==='wifi'){
+   const state={id:Date.now()+Math.random()};
+   wifiTestStatus={state:'pending',message:'กำลังส่งงานทดสอบไปยังเครื่องพิมพ์ '+p.wifiIp+'…',id:state.id};
+   render();
+   printJob('test',{wifiTestId:state.id});
+  }else{render();printJob('test',{})}
+ },
  printerReset:()=>{
   if(role!=='owner')return;
   if(!confirm('คืนค่าการตั้งค่าเครื่องพิมพ์เป็นค่าเริ่มต้น?'))return;
-  try{savePrinterSettings(Object.assign({},PRINTER_DEFAULTS));printerDraft=null;render();toast('คืนค่าการตั้งค่าเครื่องพิมพ์แล้ว')}
+  try{savePrinterSettings(Object.assign({},PRINTER_DEFAULTS));printerDraft=null;wifiTestStatus=null;render();toast('คืนค่าการตั้งค่าเครื่องพิมพ์แล้ว')}
   catch(e){toast('บันทึกการตั้งค่าเครื่องพิมพ์ไม่ได้: '+e.message)}
  },
  printerConnect:async v=>{
@@ -2059,10 +2520,1624 @@ const printerActions={
  }
 };
 
+/* QR Code for JavaScript - Copyright (c) 2009 Kazuhiko Arase - MIT License */
+function lanQRCode(text){
+ try{
+ const defs={};
+defs["QRBitBuffer"]=function(module,require){
+function QRBitBuffer() {
+	this.buffer = [];
+	this.length = 0;
+}
+
+QRBitBuffer.prototype = {
+
+	get : function(index) {
+		var bufIndex = Math.floor(index / 8);
+		return ( (this.buffer[bufIndex] >>> (7 - index % 8) ) & 1) == 1;
+	},
+	
+	put : function(num, length) {
+		for (var i = 0; i < length; i++) {
+			this.putBit( ( (num >>> (length - i - 1) ) & 1) == 1);
+		}
+	},
+	
+	getLengthInBits : function() {
+		return this.length;
+	},
+	
+	putBit : function(bit) {
+	
+		var bufIndex = Math.floor(this.length / 8);
+		if (this.buffer.length <= bufIndex) {
+			this.buffer.push(0);
+		}
+	
+		if (bit) {
+			this.buffer[bufIndex] |= (0x80 >>> (this.length % 8) );
+		}
+	
+		this.length++;
+	}
+};
+
+module.exports = QRBitBuffer;
+
+};
+defs["index"]=function(module,require){
+//---------------------------------------------------------------------
+// QRCode for JavaScript
+//
+// Copyright (c) 2009 Kazuhiko Arase
+//
+// URL: http://www.d-project.com/
+//
+// Licensed under the MIT license:
+//   http://www.opensource.org/licenses/mit-license.php
+//
+// The word "QR Code" is registered trademark of 
+// DENSO WAVE INCORPORATED
+//   http://www.denso-wave.com/qrcode/faqpatent-e.html
+//
+//---------------------------------------------------------------------
+// Modified to work in node for this project (and some refactoring)
+//---------------------------------------------------------------------
+
+var QR8bitByte = require('./QR8bitByte');
+var QRUtil = require('./QRUtil');
+var QRPolynomial = require('./QRPolynomial');
+var QRRSBlock = require('./QRRSBlock');
+var QRBitBuffer = require('./QRBitBuffer');
+
+function QRCode(typeNumber, errorCorrectLevel) {
+	this.typeNumber = typeNumber;
+	this.errorCorrectLevel = errorCorrectLevel;
+	this.modules = null;
+	this.moduleCount = 0;
+	this.dataCache = null;
+	this.dataList = [];
+}
+
+QRCode.prototype = {
+	
+	addData : function(data) {
+		var newData = new QR8bitByte(data);
+		this.dataList.push(newData);
+		this.dataCache = null;
+	},
+	
+	isDark : function(row, col) {
+		if (row < 0 || this.moduleCount <= row || col < 0 || this.moduleCount <= col) {
+			throw new Error(row + "," + col);
+		}
+		return this.modules[row][col];
+	},
+
+	getModuleCount : function() {
+		return this.moduleCount;
+	},
+	
+	make : function() {
+		// Calculate automatically typeNumber if provided is < 1
+		if (this.typeNumber < 1 ){
+			var typeNumber = 1;
+			for (typeNumber = 1; typeNumber < 40; typeNumber++) {
+				var rsBlocks = QRRSBlock.getRSBlocks(typeNumber, this.errorCorrectLevel);
+
+				var buffer = new QRBitBuffer();
+				var totalDataCount = 0;
+				for (var i = 0; i < rsBlocks.length; i++) {
+					totalDataCount += rsBlocks[i].dataCount;
+				}
+
+				for (var x = 0; x < this.dataList.length; x++) {
+					var data = this.dataList[x];
+					buffer.put(data.mode, 4);
+					buffer.put(data.getLength(), QRUtil.getLengthInBits(data.mode, typeNumber) );
+					data.write(buffer);
+				}
+				if (buffer.getLengthInBits() <= totalDataCount * 8)
+					break;
+			}
+			this.typeNumber = typeNumber;
+		}
+		this.makeImpl(false, this.getBestMaskPattern() );
+	},
+	
+	makeImpl : function(test, maskPattern) {
+		
+		this.moduleCount = this.typeNumber * 4 + 17;
+		this.modules = new Array(this.moduleCount);
+		
+		for (var row = 0; row < this.moduleCount; row++) {
+			
+			this.modules[row] = new Array(this.moduleCount);
+			
+			for (var col = 0; col < this.moduleCount; col++) {
+				this.modules[row][col] = null;//(col + row) % 3;
+			}
+		}
+	
+		this.setupPositionProbePattern(0, 0);
+		this.setupPositionProbePattern(this.moduleCount - 7, 0);
+		this.setupPositionProbePattern(0, this.moduleCount - 7);
+		this.setupPositionAdjustPattern();
+		this.setupTimingPattern();
+		this.setupTypeInfo(test, maskPattern);
+		
+		if (this.typeNumber >= 7) {
+			this.setupTypeNumber(test);
+		}
+	
+		if (this.dataCache === null) {
+			this.dataCache = QRCode.createData(this.typeNumber, this.errorCorrectLevel, this.dataList);
+		}
+	
+		this.mapData(this.dataCache, maskPattern);
+	},
+
+	setupPositionProbePattern : function(row, col)  {
+		
+		for (var r = -1; r <= 7; r++) {
+			
+			if (row + r <= -1 || this.moduleCount <= row + r) continue;
+			
+			for (var c = -1; c <= 7; c++) {
+				
+				if (col + c <= -1 || this.moduleCount <= col + c) continue;
+				
+				if ( (0 <= r && r <= 6 && (c === 0 || c === 6) ) || 
+                     (0 <= c && c <= 6 && (r === 0 || r === 6) ) || 
+                     (2 <= r && r <= 4 && 2 <= c && c <= 4) ) {
+					this.modules[row + r][col + c] = true;
+				} else {
+					this.modules[row + r][col + c] = false;
+				}
+			}		
+		}		
+	},
+	
+	getBestMaskPattern : function() {
+	
+		var minLostPoint = 0;
+		var pattern = 0;
+	
+		for (var i = 0; i < 8; i++) {
+			
+			this.makeImpl(true, i);
+	
+			var lostPoint = QRUtil.getLostPoint(this);
+	
+			if (i === 0 || minLostPoint >  lostPoint) {
+				minLostPoint = lostPoint;
+				pattern = i;
+			}
+		}
+	
+		return pattern;
+	},
+	
+	createMovieClip : function(target_mc, instance_name, depth) {
+	
+		var qr_mc = target_mc.createEmptyMovieClip(instance_name, depth);
+		var cs = 1;
+	
+		this.make();
+
+		for (var row = 0; row < this.modules.length; row++) {
+			
+			var y = row * cs;
+			
+			for (var col = 0; col < this.modules[row].length; col++) {
+	
+				var x = col * cs;
+				var dark = this.modules[row][col];
+			
+				if (dark) {
+					qr_mc.beginFill(0, 100);
+					qr_mc.moveTo(x, y);
+					qr_mc.lineTo(x + cs, y);
+					qr_mc.lineTo(x + cs, y + cs);
+					qr_mc.lineTo(x, y + cs);
+					qr_mc.endFill();
+				}
+			}
+		}
+		
+		return qr_mc;
+	},
+
+	setupTimingPattern : function() {
+		
+		for (var r = 8; r < this.moduleCount - 8; r++) {
+			if (this.modules[r][6] !== null) {
+				continue;
+			}
+			this.modules[r][6] = (r % 2 === 0);
+		}
+	
+		for (var c = 8; c < this.moduleCount - 8; c++) {
+			if (this.modules[6][c] !== null) {
+				continue;
+			}
+			this.modules[6][c] = (c % 2 === 0);
+		}
+	},
+	
+	setupPositionAdjustPattern : function() {
+	
+		var pos = QRUtil.getPatternPosition(this.typeNumber);
+		
+		for (var i = 0; i < pos.length; i++) {
+		
+			for (var j = 0; j < pos.length; j++) {
+			
+				var row = pos[i];
+				var col = pos[j];
+				
+				if (this.modules[row][col] !== null) {
+					continue;
+				}
+				
+				for (var r = -2; r <= 2; r++) {
+				
+					for (var c = -2; c <= 2; c++) {
+					
+						if (Math.abs(r) === 2 || 
+                            Math.abs(c) === 2 ||
+                            (r === 0 && c === 0) ) {
+							this.modules[row + r][col + c] = true;
+						} else {
+							this.modules[row + r][col + c] = false;
+						}
+					}
+				}
+			}
+		}
+	},
+	
+	setupTypeNumber : function(test) {
+	
+		var bits = QRUtil.getBCHTypeNumber(this.typeNumber);
+        var mod;
+	
+		for (var i = 0; i < 18; i++) {
+			mod = (!test && ( (bits >> i) & 1) === 1);
+			this.modules[Math.floor(i / 3)][i % 3 + this.moduleCount - 8 - 3] = mod;
+		}
+	
+		for (var x = 0; x < 18; x++) {
+			mod = (!test && ( (bits >> x) & 1) === 1);
+			this.modules[x % 3 + this.moduleCount - 8 - 3][Math.floor(x / 3)] = mod;
+		}
+	},
+	
+	setupTypeInfo : function(test, maskPattern) {
+	
+		var data = (this.errorCorrectLevel << 3) | maskPattern;
+		var bits = QRUtil.getBCHTypeInfo(data);
+        var mod;
+	
+		// vertical		
+		for (var v = 0; v < 15; v++) {
+	
+			mod = (!test && ( (bits >> v) & 1) === 1);
+	
+			if (v < 6) {
+				this.modules[v][8] = mod;
+			} else if (v < 8) {
+				this.modules[v + 1][8] = mod;
+			} else {
+				this.modules[this.moduleCount - 15 + v][8] = mod;
+			}
+		}
+	
+		// horizontal
+		for (var h = 0; h < 15; h++) {
+	
+			mod = (!test && ( (bits >> h) & 1) === 1);
+			
+			if (h < 8) {
+				this.modules[8][this.moduleCount - h - 1] = mod;
+			} else if (h < 9) {
+				this.modules[8][15 - h - 1 + 1] = mod;
+			} else {
+				this.modules[8][15 - h - 1] = mod;
+			}
+		}
+	
+		// fixed module
+		this.modules[this.moduleCount - 8][8] = (!test);
+	
+	},
+	
+	mapData : function(data, maskPattern) {
+		
+		var inc = -1;
+		var row = this.moduleCount - 1;
+		var bitIndex = 7;
+		var byteIndex = 0;
+		
+		for (var col = this.moduleCount - 1; col > 0; col -= 2) {
+	
+			if (col === 6) col--;
+	
+			while (true) {
+	
+				for (var c = 0; c < 2; c++) {
+					
+					if (this.modules[row][col - c] === null) {
+						
+						var dark = false;
+	
+						if (byteIndex < data.length) {
+							dark = ( ( (data[byteIndex] >>> bitIndex) & 1) === 1);
+						}
+	
+						var mask = QRUtil.getMask(maskPattern, row, col - c);
+	
+						if (mask) {
+							dark = !dark;
+						}
+						
+						this.modules[row][col - c] = dark;
+						bitIndex--;
+	
+						if (bitIndex === -1) {
+							byteIndex++;
+							bitIndex = 7;
+						}
+					}
+				}
+								
+				row += inc;
+	
+				if (row < 0 || this.moduleCount <= row) {
+					row -= inc;
+					inc = -inc;
+					break;
+				}
+			}
+		}
+		
+	}
+
+};
+
+QRCode.PAD0 = 0xEC;
+QRCode.PAD1 = 0x11;
+
+QRCode.createData = function(typeNumber, errorCorrectLevel, dataList) {
+	
+	var rsBlocks = QRRSBlock.getRSBlocks(typeNumber, errorCorrectLevel);
+	
+	var buffer = new QRBitBuffer();
+	
+	for (var i = 0; i < dataList.length; i++) {
+		var data = dataList[i];
+		buffer.put(data.mode, 4);
+		buffer.put(data.getLength(), QRUtil.getLengthInBits(data.mode, typeNumber) );
+		data.write(buffer);
+	}
+
+	// calc num max data.
+	var totalDataCount = 0;
+	for (var x = 0; x < rsBlocks.length; x++) {
+		totalDataCount += rsBlocks[x].dataCount;
+	}
+
+	if (buffer.getLengthInBits() > totalDataCount * 8) {
+		throw new Error("code length overflow. (" + 
+            buffer.getLengthInBits() + 
+            ">" +  
+            totalDataCount * 8 + 
+            ")");
+	}
+
+	// end code
+	if (buffer.getLengthInBits() + 4 <= totalDataCount * 8) {
+		buffer.put(0, 4);
+	}
+
+	// padding
+	while (buffer.getLengthInBits() % 8 !== 0) {
+		buffer.putBit(false);
+	}
+
+	// padding
+	while (true) {
+		
+		if (buffer.getLengthInBits() >= totalDataCount * 8) {
+			break;
+		}
+		buffer.put(QRCode.PAD0, 8);
+		
+		if (buffer.getLengthInBits() >= totalDataCount * 8) {
+			break;
+		}
+		buffer.put(QRCode.PAD1, 8);
+	}
+
+	return QRCode.createBytes(buffer, rsBlocks);
+};
+
+QRCode.createBytes = function(buffer, rsBlocks) {
+
+	var offset = 0;
+	
+	var maxDcCount = 0;
+	var maxEcCount = 0;
+	
+	var dcdata = new Array(rsBlocks.length);
+	var ecdata = new Array(rsBlocks.length);
+	
+	for (var r = 0; r < rsBlocks.length; r++) {
+
+		var dcCount = rsBlocks[r].dataCount;
+		var ecCount = rsBlocks[r].totalCount - dcCount;
+
+		maxDcCount = Math.max(maxDcCount, dcCount);
+		maxEcCount = Math.max(maxEcCount, ecCount);
+		
+		dcdata[r] = new Array(dcCount);
+		
+		for (var i = 0; i < dcdata[r].length; i++) {
+			dcdata[r][i] = 0xff & buffer.buffer[i + offset];
+		}
+		offset += dcCount;
+		
+		var rsPoly = QRUtil.getErrorCorrectPolynomial(ecCount);
+		var rawPoly = new QRPolynomial(dcdata[r], rsPoly.getLength() - 1);
+
+		var modPoly = rawPoly.mod(rsPoly);
+		ecdata[r] = new Array(rsPoly.getLength() - 1);
+		for (var x = 0; x < ecdata[r].length; x++) {
+            var modIndex = x + modPoly.getLength() - ecdata[r].length;
+			ecdata[r][x] = (modIndex >= 0)? modPoly.get(modIndex) : 0;
+		}
+
+	}
+	
+	var totalCodeCount = 0;
+	for (var y = 0; y < rsBlocks.length; y++) {
+		totalCodeCount += rsBlocks[y].totalCount;
+	}
+
+	var data = new Array(totalCodeCount);
+	var index = 0;
+
+	for (var z = 0; z < maxDcCount; z++) {
+		for (var s = 0; s < rsBlocks.length; s++) {
+			if (z < dcdata[s].length) {
+				data[index++] = dcdata[s][z];
+			}
+		}
+	}
+
+	for (var xx = 0; xx < maxEcCount; xx++) {
+		for (var t = 0; t < rsBlocks.length; t++) {
+			if (xx < ecdata[t].length) {
+				data[index++] = ecdata[t][xx];
+			}
+		}
+	}
+
+	return data;
+
+};
+
+module.exports = QRCode;
+
+};
+defs["QRRSBlock"]=function(module,require){
+var QRErrorCorrectLevel = require('./QRErrorCorrectLevel');
+
+function QRRSBlock(totalCount, dataCount) {
+	this.totalCount = totalCount;
+	this.dataCount  = dataCount;
+}
+
+QRRSBlock.RS_BLOCK_TABLE = [
+
+	// L
+	// M
+	// Q
+	// H
+
+	// 1
+	[1, 26, 19],
+	[1, 26, 16],
+	[1, 26, 13],
+	[1, 26, 9],
+	
+	// 2
+	[1, 44, 34],
+	[1, 44, 28],
+	[1, 44, 22],
+	[1, 44, 16],
+
+	// 3
+	[1, 70, 55],
+	[1, 70, 44],
+	[2, 35, 17],
+	[2, 35, 13],
+
+	// 4		
+	[1, 100, 80],
+	[2, 50, 32],
+	[2, 50, 24],
+	[4, 25, 9],
+	
+	// 5
+	[1, 134, 108],
+	[2, 67, 43],
+	[2, 33, 15, 2, 34, 16],
+	[2, 33, 11, 2, 34, 12],
+	
+	// 6
+	[2, 86, 68],
+	[4, 43, 27],
+	[4, 43, 19],
+	[4, 43, 15],
+	
+	// 7		
+	[2, 98, 78],
+	[4, 49, 31],
+	[2, 32, 14, 4, 33, 15],
+	[4, 39, 13, 1, 40, 14],
+	
+	// 8
+	[2, 121, 97],
+	[2, 60, 38, 2, 61, 39],
+	[4, 40, 18, 2, 41, 19],
+	[4, 40, 14, 2, 41, 15],
+	
+	// 9
+	[2, 146, 116],
+	[3, 58, 36, 2, 59, 37],
+	[4, 36, 16, 4, 37, 17],
+	[4, 36, 12, 4, 37, 13],
+	
+	// 10		
+	[2, 86, 68, 2, 87, 69],
+	[4, 69, 43, 1, 70, 44],
+	[6, 43, 19, 2, 44, 20],
+	[6, 43, 15, 2, 44, 16],
+
+	// 11
+	[4, 101, 81],
+	[1, 80, 50, 4, 81, 51],
+	[4, 50, 22, 4, 51, 23],
+	[3, 36, 12, 8, 37, 13],
+
+	// 12
+	[2, 116, 92, 2, 117, 93],
+	[6, 58, 36, 2, 59, 37],
+	[4, 46, 20, 6, 47, 21],
+	[7, 42, 14, 4, 43, 15],
+
+	// 13
+	[4, 133, 107],
+	[8, 59, 37, 1, 60, 38],
+	[8, 44, 20, 4, 45, 21],
+	[12, 33, 11, 4, 34, 12],
+
+	// 14
+	[3, 145, 115, 1, 146, 116],
+	[4, 64, 40, 5, 65, 41],
+	[11, 36, 16, 5, 37, 17],
+	[11, 36, 12, 5, 37, 13],
+
+	// 15
+	[5, 109, 87, 1, 110, 88],
+	[5, 65, 41, 5, 66, 42],
+	[5, 54, 24, 7, 55, 25],
+	[11, 36, 12],
+
+	// 16
+	[5, 122, 98, 1, 123, 99],
+	[7, 73, 45, 3, 74, 46],
+	[15, 43, 19, 2, 44, 20],
+	[3, 45, 15, 13, 46, 16],
+
+	// 17
+	[1, 135, 107, 5, 136, 108],
+	[10, 74, 46, 1, 75, 47],
+	[1, 50, 22, 15, 51, 23],
+	[2, 42, 14, 17, 43, 15],
+
+	// 18
+	[5, 150, 120, 1, 151, 121],
+	[9, 69, 43, 4, 70, 44],
+	[17, 50, 22, 1, 51, 23],
+	[2, 42, 14, 19, 43, 15],
+
+	// 19
+	[3, 141, 113, 4, 142, 114],
+	[3, 70, 44, 11, 71, 45],
+	[17, 47, 21, 4, 48, 22],
+	[9, 39, 13, 16, 40, 14],
+
+	// 20
+	[3, 135, 107, 5, 136, 108],
+	[3, 67, 41, 13, 68, 42],
+	[15, 54, 24, 5, 55, 25],
+	[15, 43, 15, 10, 44, 16],
+
+	// 21
+	[4, 144, 116, 4, 145, 117],
+	[17, 68, 42],
+	[17, 50, 22, 6, 51, 23],
+	[19, 46, 16, 6, 47, 17],
+
+	// 22
+	[2, 139, 111, 7, 140, 112],
+	[17, 74, 46],
+	[7, 54, 24, 16, 55, 25],
+	[34, 37, 13],
+
+	// 23
+	[4, 151, 121, 5, 152, 122],
+	[4, 75, 47, 14, 76, 48],
+	[11, 54, 24, 14, 55, 25],
+	[16, 45, 15, 14, 46, 16],
+
+	// 24
+	[6, 147, 117, 4, 148, 118],
+	[6, 73, 45, 14, 74, 46],
+	[11, 54, 24, 16, 55, 25],
+	[30, 46, 16, 2, 47, 17],
+
+	// 25
+	[8, 132, 106, 4, 133, 107],
+	[8, 75, 47, 13, 76, 48],
+	[7, 54, 24, 22, 55, 25],
+	[22, 45, 15, 13, 46, 16],
+
+	// 26
+	[10, 142, 114, 2, 143, 115],
+	[19, 74, 46, 4, 75, 47],
+	[28, 50, 22, 6, 51, 23],
+	[33, 46, 16, 4, 47, 17],
+
+	// 27
+	[8, 152, 122, 4, 153, 123],
+	[22, 73, 45, 3, 74, 46],
+	[8, 53, 23, 26, 54, 24],
+	[12, 45, 15, 28, 46, 16],
+
+	// 28
+	[3, 147, 117, 10, 148, 118],
+	[3, 73, 45, 23, 74, 46],
+	[4, 54, 24, 31, 55, 25],
+	[11, 45, 15, 31, 46, 16],
+
+	// 29
+	[7, 146, 116, 7, 147, 117],
+	[21, 73, 45, 7, 74, 46],
+	[1, 53, 23, 37, 54, 24],
+	[19, 45, 15, 26, 46, 16],
+
+	// 30
+	[5, 145, 115, 10, 146, 116],
+	[19, 75, 47, 10, 76, 48],
+	[15, 54, 24, 25, 55, 25],
+	[23, 45, 15, 25, 46, 16],
+
+	// 31
+	[13, 145, 115, 3, 146, 116],
+	[2, 74, 46, 29, 75, 47],
+	[42, 54, 24, 1, 55, 25],
+	[23, 45, 15, 28, 46, 16],
+
+	// 32
+	[17, 145, 115],
+	[10, 74, 46, 23, 75, 47],
+	[10, 54, 24, 35, 55, 25],
+	[19, 45, 15, 35, 46, 16],
+
+	// 33
+	[17, 145, 115, 1, 146, 116],
+	[14, 74, 46, 21, 75, 47],
+	[29, 54, 24, 19, 55, 25],
+	[11, 45, 15, 46, 46, 16],
+
+	// 34
+	[13, 145, 115, 6, 146, 116],
+	[14, 74, 46, 23, 75, 47],
+	[44, 54, 24, 7, 55, 25],
+	[59, 46, 16, 1, 47, 17],
+
+	// 35
+	[12, 151, 121, 7, 152, 122],
+	[12, 75, 47, 26, 76, 48],
+	[39, 54, 24, 14, 55, 25],
+	[22, 45, 15, 41, 46, 16],
+
+	// 36
+	[6, 151, 121, 14, 152, 122],
+	[6, 75, 47, 34, 76, 48],
+	[46, 54, 24, 10, 55, 25],
+	[2, 45, 15, 64, 46, 16],
+
+	// 37
+	[17, 152, 122, 4, 153, 123],
+	[29, 74, 46, 14, 75, 47],
+	[49, 54, 24, 10, 55, 25],
+	[24, 45, 15, 46, 46, 16],
+
+	// 38
+	[4, 152, 122, 18, 153, 123],
+	[13, 74, 46, 32, 75, 47],
+	[48, 54, 24, 14, 55, 25],
+	[42, 45, 15, 32, 46, 16],
+
+	// 39
+	[20, 147, 117, 4, 148, 118],
+	[40, 75, 47, 7, 76, 48],
+	[43, 54, 24, 22, 55, 25],
+	[10, 45, 15, 67, 46, 16],
+
+	// 40
+	[19, 148, 118, 6, 149, 119],
+	[18, 75, 47, 31, 76, 48],
+	[34, 54, 24, 34, 55, 25],
+	[20, 45, 15, 61, 46, 16]
+];
+
+QRRSBlock.getRSBlocks = function(typeNumber, errorCorrectLevel) {
+	
+	var rsBlock = QRRSBlock.getRsBlockTable(typeNumber, errorCorrectLevel);
+	
+	if (rsBlock === undefined) {
+		throw new Error("bad rs block @ typeNumber:" + typeNumber + "/errorCorrectLevel:" + errorCorrectLevel);
+	}
+
+	var length = rsBlock.length / 3;
+	
+	var list = [];
+	
+	for (var i = 0; i < length; i++) {
+
+		var count = rsBlock[i * 3 + 0];
+		var totalCount = rsBlock[i * 3 + 1];
+		var dataCount  = rsBlock[i * 3 + 2];
+
+		for (var j = 0; j < count; j++) {
+			list.push(new QRRSBlock(totalCount, dataCount) );	
+		}
+	}
+	
+	return list;
+};
+
+QRRSBlock.getRsBlockTable = function(typeNumber, errorCorrectLevel) {
+
+	switch(errorCorrectLevel) {
+	case QRErrorCorrectLevel.L :
+		return QRRSBlock.RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 0];
+	case QRErrorCorrectLevel.M :
+		return QRRSBlock.RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 1];
+	case QRErrorCorrectLevel.Q :
+		return QRRSBlock.RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 2];
+	case QRErrorCorrectLevel.H :
+		return QRRSBlock.RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 3];
+	default :
+		return undefined;
+	}
+};
+
+module.exports = QRRSBlock;
+
+};
+defs["QRUtil"]=function(module,require){
+var QRMode = require('./QRMode');
+var QRPolynomial = require('./QRPolynomial');
+var QRMath = require('./QRMath');
+var QRMaskPattern = require('./QRMaskPattern');
+
+var QRUtil = {
+
+    PATTERN_POSITION_TABLE : [
+        [],
+        [6, 18],
+        [6, 22],
+        [6, 26],
+        [6, 30],
+        [6, 34],
+        [6, 22, 38],
+        [6, 24, 42],
+        [6, 26, 46],
+        [6, 28, 50],
+        [6, 30, 54],        
+        [6, 32, 58],
+        [6, 34, 62],
+        [6, 26, 46, 66],
+        [6, 26, 48, 70],
+        [6, 26, 50, 74],
+        [6, 30, 54, 78],
+        [6, 30, 56, 82],
+        [6, 30, 58, 86],
+        [6, 34, 62, 90],
+        [6, 28, 50, 72, 94],
+        [6, 26, 50, 74, 98],
+        [6, 30, 54, 78, 102],
+        [6, 28, 54, 80, 106],
+        [6, 32, 58, 84, 110],
+        [6, 30, 58, 86, 114],
+        [6, 34, 62, 90, 118],
+        [6, 26, 50, 74, 98, 122],
+        [6, 30, 54, 78, 102, 126],
+        [6, 26, 52, 78, 104, 130],
+        [6, 30, 56, 82, 108, 134],
+        [6, 34, 60, 86, 112, 138],
+        [6, 30, 58, 86, 114, 142],
+        [6, 34, 62, 90, 118, 146],
+        [6, 30, 54, 78, 102, 126, 150],
+        [6, 24, 50, 76, 102, 128, 154],
+        [6, 28, 54, 80, 106, 132, 158],
+        [6, 32, 58, 84, 110, 136, 162],
+        [6, 26, 54, 82, 110, 138, 166],
+        [6, 30, 58, 86, 114, 142, 170]
+    ],
+
+    G15 : (1 << 10) | (1 << 8) | (1 << 5) | (1 << 4) | (1 << 2) | (1 << 1) | (1 << 0),
+    G18 : (1 << 12) | (1 << 11) | (1 << 10) | (1 << 9) | (1 << 8) | (1 << 5) | (1 << 2) | (1 << 0),
+    G15_MASK : (1 << 14) | (1 << 12) | (1 << 10)    | (1 << 4) | (1 << 1),
+
+    getBCHTypeInfo : function(data) {
+        var d = data << 10;
+        while (QRUtil.getBCHDigit(d) - QRUtil.getBCHDigit(QRUtil.G15) >= 0) {
+            d ^= (QRUtil.G15 << (QRUtil.getBCHDigit(d) - QRUtil.getBCHDigit(QRUtil.G15) ) );    
+        }
+        return ( (data << 10) | d) ^ QRUtil.G15_MASK;
+    },
+
+    getBCHTypeNumber : function(data) {
+        var d = data << 12;
+        while (QRUtil.getBCHDigit(d) - QRUtil.getBCHDigit(QRUtil.G18) >= 0) {
+            d ^= (QRUtil.G18 << (QRUtil.getBCHDigit(d) - QRUtil.getBCHDigit(QRUtil.G18) ) );    
+        }
+        return (data << 12) | d;
+    },
+
+    getBCHDigit : function(data) {
+
+        var digit = 0;
+
+        while (data !== 0) {
+            digit++;
+            data >>>= 1;
+        }
+
+        return digit;
+    },
+
+    getPatternPosition : function(typeNumber) {
+        return QRUtil.PATTERN_POSITION_TABLE[typeNumber - 1];
+    },
+
+    getMask : function(maskPattern, i, j) {
+        
+        switch (maskPattern) {
+            
+        case QRMaskPattern.PATTERN000 : return (i + j) % 2 === 0;
+        case QRMaskPattern.PATTERN001 : return i % 2 === 0;
+        case QRMaskPattern.PATTERN010 : return j % 3 === 0;
+        case QRMaskPattern.PATTERN011 : return (i + j) % 3 === 0;
+        case QRMaskPattern.PATTERN100 : return (Math.floor(i / 2) + Math.floor(j / 3) ) % 2 === 0;
+        case QRMaskPattern.PATTERN101 : return (i * j) % 2 + (i * j) % 3 === 0;
+        case QRMaskPattern.PATTERN110 : return ( (i * j) % 2 + (i * j) % 3) % 2 === 0;
+        case QRMaskPattern.PATTERN111 : return ( (i * j) % 3 + (i + j) % 2) % 2 === 0;
+
+        default :
+            throw new Error("bad maskPattern:" + maskPattern);
+        }
+    },
+
+    getErrorCorrectPolynomial : function(errorCorrectLength) {
+
+        var a = new QRPolynomial([1], 0);
+
+        for (var i = 0; i < errorCorrectLength; i++) {
+            a = a.multiply(new QRPolynomial([1, QRMath.gexp(i)], 0) );
+        }
+
+        return a;
+    },
+
+    getLengthInBits : function(mode, type) {
+
+        if (1 <= type && type < 10) {
+
+            // 1 - 9
+
+            switch(mode) {
+            case QRMode.MODE_NUMBER     : return 10;
+            case QRMode.MODE_ALPHA_NUM  : return 9;
+            case QRMode.MODE_8BIT_BYTE  : return 8;
+            case QRMode.MODE_KANJI      : return 8;
+            default :
+                throw new Error("mode:" + mode);
+            }
+
+        } else if (type < 27) {
+
+            // 10 - 26
+
+            switch(mode) {
+            case QRMode.MODE_NUMBER     : return 12;
+            case QRMode.MODE_ALPHA_NUM  : return 11;
+            case QRMode.MODE_8BIT_BYTE  : return 16;
+            case QRMode.MODE_KANJI      : return 10;
+            default :
+                throw new Error("mode:" + mode);
+            }
+
+        } else if (type < 41) {
+
+            // 27 - 40
+
+            switch(mode) {
+            case QRMode.MODE_NUMBER     : return 14;
+            case QRMode.MODE_ALPHA_NUM  : return 13;
+            case QRMode.MODE_8BIT_BYTE  : return 16;
+            case QRMode.MODE_KANJI      : return 12;
+            default :
+                throw new Error("mode:" + mode);
+            }
+
+        } else {
+            throw new Error("type:" + type);
+        }
+    },
+
+    getLostPoint : function(qrCode) {
+        
+        var moduleCount = qrCode.getModuleCount();
+        var lostPoint = 0;
+        var row = 0; 
+        var col = 0;
+
+        
+        // LEVEL1
+        
+        for (row = 0; row < moduleCount; row++) {
+
+            for (col = 0; col < moduleCount; col++) {
+
+                var sameCount = 0;
+                var dark = qrCode.isDark(row, col);
+
+                for (var r = -1; r <= 1; r++) {
+
+                    if (row + r < 0 || moduleCount <= row + r) {
+                        continue;
+                    }
+
+                    for (var c = -1; c <= 1; c++) {
+
+                        if (col + c < 0 || moduleCount <= col + c) {
+                            continue;
+                        }
+
+                        if (r === 0 && c === 0) {
+                            continue;
+                        }
+
+                        if (dark === qrCode.isDark(row + r, col + c) ) {
+                            sameCount++;
+                        }
+                    }
+                }
+
+                if (sameCount > 5) {
+                    lostPoint += (3 + sameCount - 5);
+                }
+            }
+        }
+
+        // LEVEL2
+
+        for (row = 0; row < moduleCount - 1; row++) {
+            for (col = 0; col < moduleCount - 1; col++) {
+                var count = 0;
+                if (qrCode.isDark(row,     col    ) ) count++;
+                if (qrCode.isDark(row + 1, col    ) ) count++;
+                if (qrCode.isDark(row,     col + 1) ) count++;
+                if (qrCode.isDark(row + 1, col + 1) ) count++;
+                if (count === 0 || count === 4) {
+                    lostPoint += 3;
+                }
+            }
+        }
+
+        // LEVEL3
+
+        for (row = 0; row < moduleCount; row++) {
+            for (col = 0; col < moduleCount - 6; col++) {
+                if (qrCode.isDark(row, col) && 
+                        !qrCode.isDark(row, col + 1) && 
+                         qrCode.isDark(row, col + 2) && 
+                         qrCode.isDark(row, col + 3) && 
+                         qrCode.isDark(row, col + 4) && 
+                        !qrCode.isDark(row, col + 5) && 
+                         qrCode.isDark(row, col + 6) ) {
+                    lostPoint += 40;
+                }
+            }
+        }
+
+        for (col = 0; col < moduleCount; col++) {
+            for (row = 0; row < moduleCount - 6; row++) {
+                if (qrCode.isDark(row, col) &&
+                        !qrCode.isDark(row + 1, col) &&
+                         qrCode.isDark(row + 2, col) &&
+                         qrCode.isDark(row + 3, col) &&
+                         qrCode.isDark(row + 4, col) &&
+                        !qrCode.isDark(row + 5, col) &&
+                         qrCode.isDark(row + 6, col) ) {
+                    lostPoint += 40;
+                }
+            }
+        }
+
+        // LEVEL4
+        
+        var darkCount = 0;
+
+        for (col = 0; col < moduleCount; col++) {
+            for (row = 0; row < moduleCount; row++) {
+                if (qrCode.isDark(row, col) ) {
+                    darkCount++;
+                }
+            }
+        }
+        
+        var ratio = Math.abs(100 * darkCount / moduleCount / moduleCount - 50) / 5;
+        lostPoint += ratio * 10;
+
+        return lostPoint;       
+    }
+
+};
+
+module.exports = QRUtil;
+
+};
+defs["QRPolynomial"]=function(module,require){
+var QRMath = require('./QRMath');
+
+function QRPolynomial(num, shift) {
+	if (num.length === undefined) {
+		throw new Error(num.length + "/" + shift);
+	}
+
+	var offset = 0;
+
+	while (offset < num.length && num[offset] === 0) {
+		offset++;
+	}
+
+	this.num = new Array(num.length - offset + shift);
+	for (var i = 0; i < num.length - offset; i++) {
+		this.num[i] = num[i + offset];
+	}
+}
+
+QRPolynomial.prototype = {
+
+	get : function(index) {
+		return this.num[index];
+	},
+	
+	getLength : function() {
+		return this.num.length;
+	},
+	
+	multiply : function(e) {
+	
+		var num = new Array(this.getLength() + e.getLength() - 1);
+	
+		for (var i = 0; i < this.getLength(); i++) {
+			for (var j = 0; j < e.getLength(); j++) {
+				num[i + j] ^= QRMath.gexp(QRMath.glog(this.get(i) ) + QRMath.glog(e.get(j) ) );
+			}
+		}
+	
+		return new QRPolynomial(num, 0);
+	},
+	
+	mod : function(e) {
+	
+		if (this.getLength() - e.getLength() < 0) {
+			return this;
+		}
+	
+		var ratio = QRMath.glog(this.get(0) ) - QRMath.glog(e.get(0) );
+	
+		var num = new Array(this.getLength() );
+		
+		for (var i = 0; i < this.getLength(); i++) {
+			num[i] = this.get(i);
+		}
+		
+		for (var x = 0; x < e.getLength(); x++) {
+			num[x] ^= QRMath.gexp(QRMath.glog(e.get(x) ) + ratio);
+		}
+	
+		// recursive call
+		return new QRPolynomial(num, 0).mod(e);
+	}
+};
+
+module.exports = QRPolynomial;
+
+};
+defs["QR8bitByte"]=function(module,require){
+var QRMode = require('./QRMode');
+
+function QR8bitByte(data) {
+	this.mode = QRMode.MODE_8BIT_BYTE;
+	this.data = data;
+}
+
+QR8bitByte.prototype = {
+
+	getLength : function() {
+		return this.data.length;
+	},
+	
+	write : function(buffer) {
+		for (var i = 0; i < this.data.length; i++) {
+			// not JIS ...
+			buffer.put(this.data.charCodeAt(i), 8);
+		}
+	}
+};
+
+module.exports = QR8bitByte;
+
+};
+defs["QRMode"]=function(module,require){
+module.exports = {
+    MODE_NUMBER :       1 << 0,
+    MODE_ALPHA_NUM :    1 << 1,
+    MODE_8BIT_BYTE :    1 << 2,
+    MODE_KANJI :        1 << 3
+};
+
+};
+defs["QRMaskPattern"]=function(module,require){
+module.exports = {
+	PATTERN000 : 0,
+	PATTERN001 : 1,
+	PATTERN010 : 2,
+	PATTERN011 : 3,
+	PATTERN100 : 4,
+	PATTERN101 : 5,
+	PATTERN110 : 6,
+	PATTERN111 : 7
+};
+
+};
+defs["QRMath"]=function(module,require){
+var QRMath = {
+
+	glog : function(n) {
+	
+		if (n < 1) {
+			throw new Error("glog(" + n + ")");
+		}
+		
+		return QRMath.LOG_TABLE[n];
+	},
+	
+	gexp : function(n) {
+	
+		while (n < 0) {
+			n += 255;
+		}
+	
+		while (n >= 256) {
+			n -= 255;
+		}
+	
+		return QRMath.EXP_TABLE[n];
+	},
+	
+	EXP_TABLE : new Array(256),
+	
+	LOG_TABLE : new Array(256)
+
+};
+	
+for (var i = 0; i < 8; i++) {
+	QRMath.EXP_TABLE[i] = 1 << i;
+}
+for (var i = 8; i < 256; i++) {
+	QRMath.EXP_TABLE[i] = QRMath.EXP_TABLE[i - 4]
+		^ QRMath.EXP_TABLE[i - 5]
+		^ QRMath.EXP_TABLE[i - 6]
+		^ QRMath.EXP_TABLE[i - 8];
+}
+for (var i = 0; i < 255; i++) {
+	QRMath.LOG_TABLE[QRMath.EXP_TABLE[i] ] = i;
+}
+
+module.exports = QRMath;
+
+};
+defs["QRErrorCorrectLevel"]=function(module,require){
+module.exports = {
+	L : 1,
+	M : 0,
+	Q : 3,
+	H : 2
+};
+
+
+};
+const cache={};
+ function load(name){
+  name=name.split('/').pop();
+  if(!cache[name]){const module={exports:{}};cache[name]=module;defs[name](module,load)}
+  return cache[name].exports;
+ }
+ const QRCode=load('index'),Level=load('QRErrorCorrectLevel');
+ const qr=new QRCode(-1,Level.M);qr.addData(text);qr.make();
+ const n=qr.getModuleCount(),size=n+8;let d='';
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(qr.modules[y][x])d+='M'+(x+4)+' '+(y+4)+'h1v1h-1z';
+ return '<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="QR เข้าร้านผ่าน Wi-Fi" width="180" height="180" viewBox="0 0 '+size+' '+size+'" shape-rendering="crispEdges"><rect width="'+size+'" height="'+size+'" fill="#fff"/><path d="'+d+'" fill="#000"/></svg>';
+ }catch(e){return ''}
+}
+
+/* ---------- LAN: เครื่องหลักเป็นแหล่งข้อมูลกลาง ---------- */
+const LAN_KEYS={db:KEY,shop:SHOP_KEY,users:USERS_KEY,printer:PRINTER_KEY};
+const LAN_PENDING='somtam_lan_pending_v1';
+const lanBoot=window.__somtamLan||null;
+let lan={enabled:!!lanBoot&&lanBoot.enabled,version:0,base:null,busy:false,connected:false,lastPoll:0,initializing:false,urls:[],deferred:false};
+const lanClone=x=>x===undefined?undefined:JSON.parse(JSON.stringify(x));
+const lanEq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+
+function lanRead(){
+ const out={};
+ for(const [k,key] of Object.entries(LAN_KEYS)){
+  const raw=localStorage.getItem(key);
+  out[k]=raw===null?null:JSON.parse(raw);
+ }
+ if(!out.db)out.db=lanClone(db);
+ if(!out.shop)out.shop=lanClone(shopSettings);
+ if(!out.users)out.users=lanClone(readUsers());
+ if(!out.printer)out.printer=readPrinterSettings();
+ return out;
+}
+function lanSetBase(version,state){
+ lan.version=Number(version)||0;
+ lan.base=lanClone(state);
+}
+function lanJournal(local){
+ try{
+  if(!lanEq(local,lan.base))localStorage.setItem(LAN_PENDING,JSON.stringify({version:lan.version,base:lan.base,local}));
+  else localStorage.removeItem(LAN_PENDING);
+ }catch(e){}
+}
+function lanRoundKey(r){
+ if(r&&r.rid)return r.rid;
+ return 'legacy:'+JSON.stringify([r&&r.sentAt,r&&r.items,r&&r.orderedBy||'']);
+}
+function lanIsObject(x){return x!==null&&typeof x==='object'&&!Array.isArray(x)}
+function lanMerge(b,l,r,path){
+ if(lanEq(l,b))return lanClone(r);
+ if(lanEq(r,b))return lanClone(l);
+ if(lanEq(l,r))return lanClone(l);
+ if(path==='db.seq')return Math.max(Number(l)||0,Number(r)||0);
+ if(/^db\.ingredients\[[^\]]+\]\.qty$/.test(path)&&[b,l,r].every(x=>typeof x==='number'))
+  return Math.round((r+l-b)*1000)/1000;
+
+ if(Array.isArray(l)&&Array.isArray(r)&&(Array.isArray(b)||b===undefined||b===null)){
+  const base=Array.isArray(b)?b:[];
+  const all=[...base,...l,...r];
+  const rounds=/\.rounds$/.test(path);
+  const ids=all.every(x=>lanIsObject(x)&&x.id!==undefined);
+  if(rounds||ids){
+   const keyed=arr=>{
+    const map=new Map(),counts=new Map();
+    for(const item of arr){
+     let key=rounds?lanRoundKey(item):String(item.id);
+     const count=counts.get(key)||0;counts.set(key,count+1);
+     if(rounds&&count)key+='#'+count;
+     map.set(key,item);
+    }
+    return map;
+   };
+   const bm=keyed(base),lm=keyed(l),rm=keyed(r),result=[];
+   const keys=[...rm.keys(),...[...lm.keys()].filter(k=>!rm.has(k))];
+   for(const key of keys){
+    const hb=bm.has(key),hl=lm.has(key),hr=rm.has(key);
+    if(hl&&hr){result.push(lanMerge(bm.get(key),lm.get(key),rm.get(key),path+'['+key+']'));}
+    else if(hl){if(!hb||!lanEq(lm.get(key),bm.get(key)))result.push(lanClone(lm.get(key)));}
+    else if(hr){if(!hb||!lanEq(rm.get(key),bm.get(key)))result.push(lanClone(rm.get(key)));}
+   }
+   return result;
+  }
+  return lanClone(l);
+ }
+ if(lanIsObject(l)&&lanIsObject(r)){
+  const base=lanIsObject(b)?b:{};
+  const out={};
+  for(const k of new Set([...Object.keys(r),...Object.keys(l),...Object.keys(base)])){
+   if(k==='__proto__'||k==='constructor'||k==='prototype')continue;
+   const value=lanMerge(base[k],l[k],r[k],path?path+'.'+k:k);
+   if(value!==undefined)out[k]=value;
+  }
+  return out;
+ }
+ return lanClone(l);
+}
+function lanMergeState(base,local,remote){
+ const out={};
+ for(const k of Object.keys(LAN_KEYS)){
+  const b=base&&base[k],l=local[k],r=remote[k];
+  if(k==='db'&&b&&l&&r){
+   if((l.lanEpoch||'')!==(b.lanEpoch||'')){out.db=lanClone(l);continue}
+   if((r.lanEpoch||'')!==(b.lanEpoch||'')){out.db=lanClone(r);continue}
+  }
+  out[k]=lanMerge(b,l,r,k);
+ }
+ if(out.db&&Array.isArray(out.db.orders)&&base&&base.db){
+  const result=out.db;
+  const bm=new Map((base.db.orders||[]).map(o=>[String(o.id),o]));
+  const lm=new Map((local.db.orders||[]).map(o=>[String(o.id),o]));
+  const rm=new Map((remote.db.orders||[]).map(o=>[String(o.id),o]));
+
+  // รวมรอบที่เพิ่มพร้อมกันเข้ากับบิลที่ถูกรวมโต๊ะแล้ว
+  for(const [id] of bm){
+   for(const [deletedSide,changedSide] of [[lm,rm],[rm,lm]]){
+    if(deletedSide.has(id)||!changedSide.has(id))continue;
+    const target=result.orders.find(o=>(o.mergedFrom||[]).some(x=>String(x)===id));
+    if(!target)continue;
+    const changed=changedSide.get(id),before=bm.get(id);
+    const oldKeys=new Set(billRounds(before).map(lanRoundKey));
+    makeRoundBill(target);
+    const have=new Set(target.rounds.map(lanRoundKey));
+    for(const round of billRounds(changed)){
+     const key=lanRoundKey(round);
+     if(!oldKeys.has(key)&&!have.has(key)){target.rounds.push(lanClone(round));have.add(key)}
+    }
+    rebuildBill(target);
+    result.orders=result.orders.filter(o=>String(o.id)!==id);
+   }
+  }
+
+  // หากอีกเครื่องชำระเงินแล้ว เก็บการชำระเงินไว้ และแยกรอบใหม่ที่เพิ่มพร้อมกันเป็นบิลใหม่
+  for(const o of [...result.orders]){
+   const b=bm.get(String(o.id)),l=lm.get(String(o.id)),r=rm.get(String(o.id));
+   if(!b||!l||!r)continue;
+   const closed=r.paid?r:l.paid?l:r.cancelled?r:l.cancelled?l:null;
+   if(!closed)continue;
+   const other=closed===r?l:r;
+   const closedKeys=new Set(billRounds(closed).map(lanRoundKey));
+   const baseKeys=new Set(billRounds(b).map(lanRoundKey));
+   const extra=billRounds(other).filter(x=>!closedKeys.has(lanRoundKey(x))&&!baseKeys.has(lanRoundKey(x)));
+   Object.assign(o,lanClone(closed));
+   if(extra.length){
+    const added=lanClone(other);
+    added.id=uid('o');added.no='';added.createdAt=Date.now();
+    added.paid=false;added.cancelled=false;added.payment=null;added.paidAt=null;added.paidBy=null;
+    added.cashReceived=null;added.change=null;added.mergedFrom=[];added.status=0;
+    added.rounds=lanClone(extra);rebuildBill(added);result.orders.push(added);
+    toast('มีออเดอร์เพิ่มพร้อมกับการปิดบิล '+o.no+' ระบบแยกรายการใหม่เป็นอีกบิลแล้ว');
+   }else if(o.rounds)rebuildBill(o);
+  }
+
+  for(const o of result.orders){
+   const b=bm.get(String(o.id));
+   if(!b||!o.rounds)continue;
+   const l=lm.get(String(o.id)),r=rm.get(String(o.id));
+   if(l&&r&&!o.paid&&!o.cancelled&&(!lanEq(l.rounds,b.rounds))&&(!lanEq(r.rounds,b.rounds)))rebuildBill(o);
+  }
+
+  const remoteOrders=remote.db&&Array.isArray(remote.db.orders)?remote.db.orders:[];
+  const remoteIds=new Set(remoteOrders.map(o=>String(o.id)));
+  let max=Number(result.seq)||0;
+  for(const o of result.orders){const m=/^A(\d+)$/.exec(String(o.no||''));if(m)max=Math.max(max,Number(m[1]))}
+  const used=new Set(result.orders.filter(o=>remoteIds.has(String(o.id))).map(o=>String(o.no)));
+  for(const o of result.orders){
+   if(remoteIds.has(String(o.id)))continue;
+   if(!o.no||used.has(String(o.no)))o.no='A'+String(++max).padStart(4,'0');
+   used.add(String(o.no));
+  }
+  result.seq=max;
+ }
+ return out;
+}
+
+function lanApply(state){
+ for(const [k,key] of Object.entries(LAN_KEYS)){
+  if(state[k]===null||state[k]===undefined)continue;
+  localStorage.setItem(key,JSON.stringify(state[k]));
+ }
+ syncCheck();
+ // ข้อมูลในหน่วยความจำต้องตรงกับเซิร์ฟเวอร์ แม้หน้าจอยังไม่ได้วาดใหม่
+ const raw=localStorage.getItem(KEY);
+ if(raw){db=JSON.parse(raw);applyShop();lastRaw=raw}
+ if(isEditing()||shopDirty||printerDraft||Object.keys(userDrafts).length)lan.deferred=true;
+ else{render();lan.deferred=false}
+}
+async function lanRequest(path,options={}){
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),8000);
+ try{
+  const response=await fetch(path,Object.assign({cache:'no-store',credentials:'same-origin',signal:controller.signal},options));
+  let data=null;try{data=await response.json()}catch(e){}
+  if(!response.ok&&response.status!==409)throw new Error('LAN HTTP '+response.status);
+  if(!data)throw new Error('LAN invalid response');
+  return {status:response.status,data};
+ }finally{clearTimeout(timer)}
+}
+function lanBadge(){
+ let badge=document.getElementById('lanStatus');
+ if(!badge){
+  badge=document.createElement('span');badge.id='lanStatus';badge.className='badge';
+  const header=document.querySelector('header .topin');if(header)header.appendChild(badge);
+ }
+ let text='โหมดเครื่องเดียว',state='local';
+ if(lan.enabled){
+  if(lan.connected){text='เชื่อมต่อเครื่องหลักแล้ว';state='connected';
+   try{if(!lanEq(lanRead(),lan.base))text+=' · กำลังบันทึก'}catch(e){}
+  }else{text='เชื่อมต่อเครื่องหลักไม่ได้ · รอซิงก์';state='offline'}
+ }
+ if(badge.textContent!==text)badge.textContent=text;
+ badge.dataset.state=state;
+}
+function lanConsolidate(){
+ if(consolidateTableBills())save();
+}
+function lanReceive(data){
+ const local=lanRead();
+ let next;
+ if(lan.initializing){
+  next=data.state;
+ }else if(lan.base&&!lanEq(local,lan.base)){
+  next=lanMergeState(lan.base,local,data.state);
+ }else next=data.state;
+ lan.initializing=false;
+ lanSetBase(data.version,data.state);
+ lanApply(next);
+ lanConsolidate();
+ lanJournal(lanRead());
+}
+async function lanCycle(force=false){
+ if(!lan.enabled||lan.busy)return;
+ lan.busy=true;
+ try{
+  let local=lanRead();
+  let dirty=lan.initializing||!lanEq(local,lan.base);
+  if(!dirty&&(force||Date.now()-lan.lastPoll>=2000||!lan.connected)){
+   lan.lastPoll=Date.now();
+   const res=await lanRequest('/api/state?version='+lan.version);
+   if(!res.data.unchanged&&res.data.state)lanReceive(res.data);
+   else if(!res.data.unchanged&&!res.data.state){
+    // เครื่องหลักถูกตั้งค่าใหม่ ให้เครื่องนี้ส่งข้อมูลปัจจุบันขึ้นไป
+    lan.version=0;lan.base=null;lan.initializing=true;
+   }
+   lan.connected=true;
+  }
+  local=lanRead();
+  dirty=lan.initializing||!lanEq(local,lan.base);
+  for(let attempt=0;dirty&&attempt<4;attempt++){
+   const sent=lanRead();
+   lanJournal(sent);
+   const res=await lanRequest('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({baseVersion:lan.version,state:sent})});
+   lan.connected=true;
+   if(res.status===409){
+    lanReceive(res.data);
+   }else{
+    lan.initializing=false;
+    lanSetBase(res.data.version,sent);
+    lanJournal(lanRead());
+   }
+   dirty=!lanEq(lanRead(),lan.base);
+  }
+  lan.connected=true;
+ }catch(e){
+  lan.connected=false;
+  try{lanJournal(lanRead())}catch(_){}
+ }finally{
+  lan.busy=false;lanBadge();
+  if(lan.deferred&&!isEditing()&&!shopDirty&&!printerDraft&&!Object.keys(userDrafts).length){lan.deferred=false;render()}
+ }
+}
+function lanOwnerPanel(){
+ if(role!=='owner')return '';
+ let h='<div class="card" id="lanOwnerPanel"><h3>เชื่อมต่อหลายเครื่องใน Wi-Fi เดียวกัน</h3>';
+ if(lan.enabled){
+  const urls=lan.urls.length?lan.urls:[location.origin];
+  h+='<p class="small">เปิดที่อยู่นี้จากมือถือ แท็บเล็ต หรือคอมพิวเตอร์ที่อยู่ Wi-Fi เดียวกับเครื่องหลัก</p>'
+   +urls.map(u=>'<div><a href="'+esc(u)+'" target="_blank" rel="noopener noreferrer"><b>'+esc(u)+'</b></a></div>').join('')
+   +'<div id="lanQR" style="margin-top:12px">'+lanQRCode(urls[0])+'</div>';
+ }else h+='<p class="small muted">ตอนนี้เป็นโหมดเครื่องเดียว ดับเบิลคลิก เริ่มเซิร์ฟเวอร์.bat บนเครื่องหลัก แล้วเปิดที่อยู่ http ที่แสดงขึ้นมาเพื่อใช้หลายเครื่อง</p>';
+ h+='<div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="lanExport">ส่งออกข้อมูลร้าน</button>'
+ +'<label class="btn sm" style="cursor:pointer">นำเข้าข้อมูลร้าน<input type="file" id="lanImport" accept="application/json,.json" hidden></label></div>'
+ +'<p class="small muted">ส่งออกข้อมูลจากเว็บที่เปิดเป็นไฟล์ แล้วนำเข้าในเว็บของเครื่องหลัก เพื่อย้ายข้อมูลเดิมได้</p></div>';
+ return h;
+}
+function lanExport(){
+ if(role!=='owner')return;
+ const blob=new Blob([JSON.stringify({app:'somtam-lan',state:lanRead()},null,2)],{type:'application/json'});
+ const url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download='shop-data-'+new Date().toISOString().slice(0,10)+'.json';a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+document.addEventListener('change',async e=>{
+ if(!e.target||e.target.id!=='lanImport')return;
+ checkOwnerIdle();
+ if(role!=='owner')return;
+ const file=e.target.files&&e.target.files[0];e.target.value='';if(!file)return;
+ try{
+  const data=JSON.parse(await file.text());
+  const state=data&& (data.state|| (data.db?data:null));
+  if(!state||!state.db||!Array.isArray(state.db.menu)||!Array.isArray(state.db.orders)||!lanIsObject(state.shop)||!Array.isArray(state.users)||!lanIsObject(state.printer))
+   throw new Error('ไฟล์ไม่ใช่ข้อมูลร้านที่ส่งออกจากแอปนี้');
+  const err=usersError(state.users);if(err)throw new Error(err);
+  if(!confirm('นำเข้าและแทนที่ข้อมูลร้านทั้งหมดด้วยข้อมูลในไฟล์นี้?'))return;
+  if(role!=='owner')return;
+  const next=lanClone(state);
+  next.shop=normalizeShop(next.shop);next.printer=normalizePrinter(next.printer);
+  next.db.lanEpoch=uid('import');
+  shopDirty=false;printerDraft=null;userDrafts={};
+  lanApply(next);
+  if(lan.enabled)lanCycle(true);
+  toast('นำเข้าข้อมูลร้านแล้ว');
+ }catch(err){toast('นำเข้าข้อมูลไม่ได้: '+err.message)}
+});
+function lanStart(){
+ if(!lan.enabled){lanBadge();return}
+ try{
+  if(lanBoot.pending){
+   lanSetBase(lanBoot.pending.version,lanBoot.pending.base);
+   lan.initializing=lan.version===0;
+  }else if(lanBoot.state){
+   lanSetBase(lanBoot.version,lanBoot.state);
+  }else{
+   lan.version=0;lan.base=null;lan.initializing=true;
+  }
+  lan.connected=true;
+ }catch(e){lan.connected=false}
+ lanBadge();
+ lanRequest('/api/info').then(res=>{
+  if(res.data&&Array.isArray(res.data.urls))lan.urls=res.data.urls;
+  else if(res.data&&typeof res.data.urls==='string')lan.urls=[res.data.urls];
+  const panel=document.getElementById('lanOwnerPanel');
+  if(panel&&role==='owner')panel.outerHTML=lanOwnerPanel();
+ }).catch(()=>{});
+ // ส่งการเปลี่ยนแปลงหลังการทำงานของแต่ละคำสั่งโดยเร็ว
+ window.addEventListener('click',()=>{if(lan.enabled)setTimeout(()=>{
+  try{if(!lanEq(lanRead(),lan.base)){lanJournal(lanRead());lanCycle(false)}}catch(e){}
+ },0)});
+ setInterval(()=>lanCycle(false),500);
+ window.addEventListener('online',()=>lanCycle(true));
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)lanCycle(true)});
+ window.addEventListener('beforeunload',e=>{
+  try{if(!lanEq(lanRead(),lan.base)){lanJournal(lanRead());e.preventDefault();e.returnValue=''}}catch(_){}
+ });
+ lanCycle(true);
+}
+
 /* ---------- render ---------- */
 let shopDirty=false;
 function render(){
  refreshSession();
+ if(role==='owner'&&(!ownerActivity||Date.now()-ownerActivity>=OWNER_IDLE_MS)){
+  // การโหลดหน้าใหม่ไม่ต่ออายุเซสชันเจ้าของที่หมดเวลาแล้ว
+  setSessionUser(null);userDrafts={};printerDraft=null;shopDirty=false;
+  ui.view='customer';ui.ownerTab='menu';ui.myPin=false;ui.menuEdit=null;ui.newsEdit=null;
+ }
+ try{
+  for(const f of document.querySelectorAll('[data-user-slot]')){if(role!=='owner')f.remove()}
+ }catch(e){}
  captureUserDrafts();
  const draft={};
  const active=document.activeElement;
@@ -2079,7 +4154,13 @@ function render(){
  else if(ui.view==='cashier'&&can.cashier())h=viewCashier();
  else if(ui.view==='owner'&&can.owner())h=viewOwner();
  else {ui.view='customer';h=viewCustomer()}
+ const oldMap=document.getElementById('customerMap');
  app.innerHTML=h;
+ const newMap=document.getElementById('customerMap');
+ if(newMap){
+  if(oldMap&&oldMap.dataset.key===newMap.dataset.key)newMap.replaceWith(oldMap);
+  else mountCustomerMap();
+ }
  const inputs=app.querySelectorAll('[data-shop]');
  if(shopDirty&&inputs.length){
   inputs.forEach(i=>{if(Object.prototype.hasOwnProperty.call(draft,i.dataset.shop))i.value=draft[i.dataset.shop]});
@@ -2093,18 +4174,31 @@ function render(){
 }
 function isEditing(){const a=document.activeElement;return a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.id!=='cashIn'}
 
+const OWNER_ACTIONS=new Set(['otab','range','menuNew','menuEdit','menuCancel','menuSave','menuSold','menuDel','newsNew','newsEdit','newsCancel','newsSave','newsDel','shopSave','shopImageRemove','shopReset','ingNew','ingAdd','ingEdit','recipeSave','reset','userSave','userClear','myPin','myPinSave','printerSave','printerTest','printerReset']);
+const CASHIER_ACTIONS=new Set(['cashierTable','moveTable','cfilter','csel','setStatus','payMode','cashExact','cashSet','pay','cancel','receipt','print']);
+const STAFF_ACTIONS=new Set(['staffCat','staffClear','staffRemove','table','tableBack','addToBill','printKitchen','printerConnect','printerDisconnect','staffQty','staffSend']);
+function accessDeniedAction(a,el){
+ if(OWNER_ACTIONS.has(a)&&role!=='owner'){showAccessLock('owner');return true}
+ if(CASHIER_ACTIONS.has(a)&&!can.cashier()){showAccessLock('cashier');return true}
+ if(STAFF_ACTIONS.has(a)&&!can.staff()){showAccessLock('staff');return true}
+ if((a==='openOpts'&&el.dataset.t==='staff'||a==='optAdd'&&ui.optFor&&ui.optFor.target==='staff')&&!can.staff()){showAccessLock('staff');return true}
+ return false;
+}
+
 /* ---------- events ---------- */
 document.addEventListener('click',e=>{
  const el=e.target.closest('[data-act]');
  if(!el){return}
  const a=el.dataset.act,id=el.dataset.id,v=el.dataset.v;
- if(refreshSession()){render();toast('สิทธิ์ผู้ใช้เปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้ง');return;}
+ if(checkOwnerIdle()||refreshSession()){render();toast('กรุณาเข้าสู่ระบบอีกครั้ง');return;}
+ if(accessDeniedAction(a,el))return;
  if(a==='overlay'){if(e.target===el)closeModal();return}
  const A={
   tab:()=>goTab(v),
   logout,
   pin:()=>pinKey(el.dataset.k),
   closeModal,
+  lanExport,
   scrollMenu:()=>{const m=document.getElementById('menuSec');if(m)m.scrollIntoView({behavior:'smooth'})},
   cat:()=>{ui.cat=v;render()},
   staffCat:()=>{ui.staffCat=v;render()},
@@ -2245,6 +4339,11 @@ document.addEventListener('click',e=>{
     if(v===null){toast('ลิงก์ไม่ถูกต้อง กรุณาใส่ลิงก์ที่ขึ้นต้นด้วย https:// หรือ http://');document.getElementById('shop-'+k).focus();return}
     next[k]=v;
    }
+   if(next.mapsUrl){
+    const mapLink=normalizeLink(next.mapsUrl);
+    if(!mapLink||!validGoogleMaps(mapLink)){toast('กรุณาใส่ลิงก์ Google Maps ที่ถูกต้อง');document.getElementById('shop-mapsUrl').focus();return}
+    next.mapsUrl=mapLink;
+   }
    const n=Number(next.tableCount);
    if(!Number.isInteger(n)||n<1||n>100){toast('จำนวนโต๊ะต้องเป็นจำนวนเต็ม 1–100');return}
    freshDb();
@@ -2272,7 +4371,7 @@ document.addEventListener('click',e=>{
   ingEdit:()=>{const g=ingById(id);const q=parseFloat(prompt('คงเหลือของ "'+g.name+'" ('+g.unit+')',g.qty));if(isNaN(q))return;const l=parseFloat(prompt('เตือนเมื่อเหลือ ≤',g.low));g.qty=q;if(!isNaN(l))g.low=l;save();render()},
   recipeSave:()=>{document.querySelectorAll('[data-recipe]').forEach(inp=>{const mid=inp.dataset.recipe;const use=inp.value.split(',').map(s=>s.trim()).filter(Boolean).map(s=>{const [iid,q]=s.split(':').map(x=>x.trim());return {iid,qty:parseFloat(q)}}).filter(u=>u.iid&&!isNaN(u.qty)&&ingById(u.iid));
     let r=db.recipes.find(x=>x.id===mid);if(!r){r={id:mid,use:[]};db.recipes.push(r)}r.use=use;});save();render();toast('บันทึกสูตรแล้ว')},
-  reset:()=>{if(confirm('รีเซ็ตข้อมูลตัวอย่างทั้งหมด? (ยังคงการตั้งค่าร้านไว้)')){syncShop();db=seed();cancelShopImages();shopDirty=false;save();ui.custCart=[];ui.staffCart=[];ui.staffTable=null;ui.staffBillId=null;ui.cashierSel=null;lastOrderId=null;try{localStorage.removeItem(LAST_KEY)}catch(e){}render();toast('รีเซ็ตข้อมูลตัวอย่างแล้ว')}}
+  reset:()=>{if(confirm('รีเซ็ตข้อมูลตัวอย่างทั้งหมด? (ยังคงการตั้งค่าร้านไว้)')){syncShop();db=seed();db.lanEpoch=uid('reset');cancelShopImages();shopDirty=false;save();ui.custCart=[];ui.staffCart=[];ui.staffTable=null;ui.staffBillId=null;ui.cashierSel=null;lastOrderId=null;try{localStorage.removeItem(LAST_KEY)}catch(e){}render();toast('รีเซ็ตข้อมูลตัวอย่างแล้ว')}}
  };
  if(A[a])A[a]();
 });
@@ -2302,6 +4401,7 @@ let knownOpen=new Set(db.orders.filter(o=>!o.paid&&!o.cancelled).map(o=>o.id));
 let lastRaw=null;try{lastRaw=localStorage.getItem(KEY)}catch(e){}
 let seenUsersRaw=usersRaw;
 function syncCheck(){
+ checkOwnerIdle();
  let currentUsersRaw=null;try{currentUsersRaw=localStorage.getItem(USERS_KEY)}catch(e){}
  if(currentUsersRaw!==seenUsersRaw){
   seenUsersRaw=currentUsersRaw;
@@ -2339,7 +4439,7 @@ setInterval(syncCheck,1500);
 // keep lastRaw in sync with our own saves
 const _save=save;save=function(){_save();try{lastRaw=localStorage.getItem(KEY)}catch(e){}knownOpen=new Set(db.orders.filter(o=>!o.paid&&!o.cancelled).map(o=>o.id));knownRounds=new Map(db.orders.filter(o=>!o.paid&&!o.cancelled).map(o=>[o.id,o.rounds?o.rounds.length:1]));};
 
-render();
+render();lanStart();
 window.__somtam={get db(){return db},ui};
 })();
 </script>
