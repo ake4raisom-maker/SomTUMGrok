@@ -196,11 +196,25 @@ body[data-paper="80"] .sheet .receipt{width:320px;max-width:100%}
 .cart-item-head{flex-wrap:nowrap;align-items:flex-start}
 .cart-item-head>div{min-width:0;overflow-wrap:anywhere}
 .cart-remove{flex:none;min-width:36px;min-height:36px}
+
+#headerUser{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;max-width:100%;font-size:14px}
+#headerUser[hidden]{display:none}
+.header-user-name{font-weight:600;overflow-wrap:anywhere;max-width:200px}
+.user-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.user-grid .user-slot{margin-bottom:0}
+.user-grid .owner-slot{grid-column:1/-1}
+@media(max-width:700px){
+ .user-grid{grid-template-columns:1fr}
+ #headerUser{order:3;width:100%}
+ .header-user-name{max-width:none}
+}
+@media(max-width:700px){#headerUser{display:flex}#headerUser[hidden]{display:none}}
 </style>
 </head>
 <body>
 <header class="top"><div class="topin">
  <div class="brand" id="logo"></div>
+ <div id="headerUser" hidden></div>
  <button class="iconbtn" id="themeBtn" title="สลับโหมดสว่าง/มืด" aria-label="สลับโหมดสว่าง/มืด">🌓</button>
  <nav class="tabs" id="tabs" aria-label="มุมมอง"></nav>
 </div></header>
@@ -216,8 +230,8 @@ const KEY='somtam_lunglek_demo_v1';
 const ROLE_KEY='somtam_lunglek_role';
 const LAST_KEY='somtam_lunglek_last_order';
 const THEME_KEY='somtam_lunglek_theme';
-const PINS={'1111':'owner','2222':'assistant','3333':'staff'};
-const ROLE_NAME={owner:'เจ้าของ',assistant:'ผู้ช่วย',staff:'พนักงานรับออเดอร์'};
+
+const ROLE_NAME={owner:'เจ้าของ',assistant:'แคชเชียร์',staff:'พนักงานรับออเดอร์'};
 const STATUS=['รับออเดอร์','กำลังทำ','พร้อมรับ','ส่งแล้ว'];
 const PAY={cash:'เงินสด',promptpay:'พร้อมเพย์'};
 const SRC={online:'ออนไลน์',instore:'หน้าร้าน'};
@@ -527,9 +541,301 @@ function fakeQR(text){
 
 /* ---------- navigation / PIN ---------- */
 const TABS=[['customer','ลูกค้า'],['staff','พนักงานรับออเดอร์'],['cashier','แคชเชียร์ (POS)'],['owner','เจ้าของ (หลังบ้าน+รายงาน)']];
+
+/* ---------- ผู้ใช้: ช่องคงที่ เจ้าของ 1 / แคชเชียร์ 2 / พนักงาน 3 ---------- */
+const USERS_KEY='shopUsers';
+const USER_SESSION_KEY='somtam_lunglek_user';
+const USER_SLOTS=[
+ ['owner','owner','เจ้าของ'],
+ ['cashier1','assistant','แคชเชียร์คนที่ 1'],
+ ['cashier2','assistant','แคชเชียร์คนที่ 2'],
+ ['staff1','staff','พนักงานรับออเดอร์คนที่ 1'],
+ ['staff2','staff','พนักงานรับออเดอร์คนที่ 2'],
+ ['staff3','staff','พนักงานรับออเดอร์คนที่ 3']
+];
+const USER_LIMITS={owner:1,assistant:2,staff:3};
+const USER_ROLE={owner:'เจ้าของ',assistant:'แคชเชียร์',staff:'พนักงานรับออเดอร์'};
+function defaultUsers(){
+ return USER_SLOTS.map(([id,r,label])=>{
+  const seed={owner:['เจ้าของ','1111'],cashier1:['แคชเชียร์ (ผู้ช่วย)','2222'],staff1:['พนักงานรับออเดอร์','3333']}[id];
+  return {id,role:r,name:seed?seed[0]:'',pin:seed?seed[1]:'',active:!!seed,configured:!!seed,accountId:id};
+ });
+}
+let usersCache=null,usersRaw=null,userDrafts={},currentUserId=null;
+try{currentUserId=sessionStorage.getItem(USER_SESSION_KEY)}catch(e){}
+function readUsers(){
+ try{
+  const raw=localStorage.getItem(USERS_KEY);
+  if(raw===null){
+   if(usersCache&&usersRaw===null)return usersCache;
+   usersCache=defaultUsers();
+  }else if(raw!==usersRaw||!usersCache){
+   const parsed=JSON.parse(raw);
+   if(!Array.isArray(parsed))throw new Error('bad users');
+   const base=defaultUsers();
+   usersCache=base.map(d=>{
+    const u=parsed.find(x=>x&&x.id===d.id);
+    return u?{id:d.id,role:d.role,name:String(u.name||''),pin:String(u.pin||''),active:!!u.active,configured:!!u.configured,accountId:String(u.accountId||d.id)}:d;
+   });
+   usersRaw=raw;
+  }
+ }catch(e){if(!usersCache)usersCache=defaultUsers()}
+ return usersCache;
+}
+readUsers();
+try{
+ if(localStorage.getItem(USERS_KEY)===null){
+  const raw=JSON.stringify(usersCache);localStorage.setItem(USERS_KEY,raw);usersRaw=raw;
+ }
+}catch(e){}
+// รองรับเซสชันของเวอร์ชันก่อนหน้า
+if(role&&!currentUserId){
+ const legacy={owner:'owner',assistant:'cashier1',staff:'staff1'}[role];
+ if(legacy)currentUserId=legacy;
+}
+function currentUser(){
+ const u=readUsers().find(x=>x.id===currentUserId);
+ return u&&u.configured&&u.active?u:null;
+}
+function setSessionUser(u){
+ currentUserId=u?u.id:null;role=u?u.role:null;
+ try{
+  if(u){sessionStorage.setItem(USER_SESSION_KEY,u.id);sessionStorage.setItem(ROLE_KEY,u.role)}
+  else{sessionStorage.removeItem(USER_SESSION_KEY);sessionStorage.removeItem(ROLE_KEY)}
+ }catch(e){}
+}
+function refreshSession(){
+ const before=role+':'+currentUserId;
+ const u=currentUser();
+ if(u){if(role!==u.role)setSessionUser(u)}
+ else if(role||currentUserId)setSessionUser(null);
+ return before!==role+':'+currentUserId;
+}
+refreshSession();
+function actorSnapshot(){
+ refreshSession();
+ const u=currentUser();
+ return u?{id:u.accountId,name:u.name}:{id:'unknown',name:'ไม่ระบุผู้ใช้'};
+}
+function isOwnerUser(){refreshSession();return role==='owner'&&!!currentUser()}
+function validPin(p){return typeof p==='string'&&/^[0-9]{4}$/.test(p)}
+function usersError(list){
+ for(const r of Object.keys(USER_LIMITS)){
+  if(list.filter(u=>u.role===r&&u.configured).length>USER_LIMITS[r])
+   return USER_ROLE[r]+'มีได้สูงสุด '+USER_LIMITS[r]+' คน';
+ }
+ if(!list.some(u=>u.role==='owner'&&u.configured&&u.active))return 'ไม่สามารถลบหรือปิดการใช้งานเจ้าของคนสุดท้ายได้';
+ for(const u of list){
+  if(!u.configured){if(u.active)return 'กรุณากรอกข้อมูลผู้ใช้ก่อนเปิดใช้งาน';continue}
+  if(!u.name.trim())return 'กรุณากรอกชื่อผู้ใช้';
+  if(!validPin(u.pin))return 'PIN ต้องเป็นตัวเลข 4 หลัก';
+ }
+ for(let i=0;i<list.length;i++)for(let j=i+1;j<list.length;j++){
+  const a=list[i],b=list[j];
+  if(!a.configured||!b.configured||a.pin!==b.pin)continue;
+  if(a.role==='staff'&&b.role==='staff')continue;
+  return 'PIN ซ้ำกับ '+b.name+' ('+USER_ROLE[b.role]+') และ '+a.name+' ('+USER_ROLE[a.role]+') ใช้ PIN ซ้ำได้เฉพาะระหว่างพนักงานรับออเดอร์ด้วยกันเท่านั้น';
+ }
+ return '';
+}
+function writeUsers(list){
+ const err=usersError(list);
+ if(err){toast(err);return false}
+ try{
+  const raw=JSON.stringify(list);localStorage.setItem(USERS_KEY,raw);
+  usersCache=list;usersRaw=raw;seenUsersRaw=raw;return true;
+ }catch(e){toast('บันทึกผู้ใช้ไม่ได้: '+e.message);return false}
+}
+function captureUserDrafts(){
+ if(role!=='owner')return;
+ document.querySelectorAll('#userManagement [data-user-slot]').forEach(card=>{
+  if(card.dataset.dirty==='1'){
+   userDrafts[card.dataset.userSlot]={
+    name:card.querySelector('[data-user-field=name]').value,
+    pin:card.querySelector('[data-user-field=pin]').value,
+    active:card.querySelector('[data-user-field=active]').checked
+   };
+  }
+ });
+}
+function markUserDirty(e){
+ const card=e.target.closest&&e.target.closest('#userManagement [data-user-slot]');
+ if(card&&role==='owner'){card.dataset.dirty='1';captureUserDrafts()}
+}
+function slotLabel(id){return (USER_SLOTS.find(s=>s[0]===id)||[])[2]||''}
+function ownerUsers(){
+ if(!isOwnerUser())return '';
+ const list=readUsers();
+ let h='<section id="userManagement"><div class="card"><div class="row between"><h2>👥 จัดการผู้ใช้</h2><button class="btn sm" data-act="myPin">เปลี่ยนรหัสของฉัน</button></div>'
+ +'<div class="small muted">เจ้าของเป็นผู้ตั้งชื่อและ PIN ทั้งหมด PIN เจ้าของและแคชเชียร์ต้องไม่ซ้ำกับใคร พนักงานรับออเดอร์ใช้ PIN ร่วมกันได้</div><div class="chips" style="margin-top:10px">';
+ for(const r of ['owner','assistant','staff']){
+  const n=list.filter(u=>u.role===r&&u.configured).length;
+  const active=list.filter(u=>u.role===r&&u.configured&&u.active).length;
+  h+='<span class="badge o" data-user-count="'+r+'">'+USER_ROLE[r]+' '+n+'/'+USER_LIMITS[r]+' · เปิดใช้ '+active+'</span>';
+ }
+ h+='</div><div class="small muted" style="margin-top:6px">เจ้าของตั้งชื่อและรหัสให้พนักงานแต่ละคน แล้วแจ้งรหัสให้พนักงาน ใช้ปิดใช้งานเพื่อระงับชั่วคราว หรือล้างช่องเพื่อเพิ่มคนอื่น</div></div><div class="user-grid">';
+ for(const u of list){
+  const d=userDrafts[u.id]||u,dirty=!!userDrafts[u.id];
+  h+='<div class="card user-slot'+(u.role==='owner'?' owner-slot':'')+'" data-user-slot="'+u.id+'" data-dirty="'+(dirty?'1':'0')+'"><div class="row between"><h3 style="margin:0">'+esc(u.role==='owner'?'เจ้าของร้าน':slotLabel(u.id))+'</h3>'
+   +'<span class="badge '+(u.configured&&u.active?'g':'')+'">'+(u.configured?(u.active?'เปิดใช้งาน':'ปิดใช้งาน'):'ว่าง')+'</span></div>'
+   +'<label class="f">'+(u.role==='owner'?'ชื่อเจ้าของร้าน':'ชื่อผู้ใช้')+'<input data-user-field="name" maxlength="60" value="'+esc(d.name)+'" placeholder="กรอกชื่อผู้ใช้"></label>'
+   +'<label class="f">'+(u.role==='owner'?'รหัสเจ้าของร้าน (PIN 4 หลัก)':'PIN 4 หลัก')+'<input data-user-field="pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" value="'+esc(d.pin)+'" placeholder="ตัวเลข 4 หลัก"></label>'
+   +'<label class="printer-check"><input type="checkbox" data-user-field="active"'+(d.active?' checked':'')+(u.role==='owner'?' disabled':'')+'> เปิดใช้งาน'+(u.role==='owner'?' (ปิดไม่ได้)':'')+'</label>'
+   +'<div class="row"><button class="btn pri sm" data-act="userSave" data-id="'+u.id+'">'+(u.configured?'บันทึก':'เพิ่มผู้ใช้')+'</button>'
+   +(u.configured&&u.role!=='owner'?'<button class="btn danger sm" data-act="userClear" data-id="'+u.id+'">ล้างช่อง / ลบผู้ใช้</button>':'')
+   +'</div></div>';
+ }
+ return h+'</div></section>';
+}
+function myPinModal(){
+ return '<div class="sheet" role="dialog" aria-label="เปลี่ยนรหัสของฉัน"><div class="row between"><h2>เปลี่ยนรหัสของฉัน</h2><button class="btn sm" data-act="closeModal">✕</button></div>'
+ +'<label class="f">PIN เดิม<input id="myPinOld" type="password" inputmode="numeric" maxlength="4" autocomplete="off" data-pin-draft></label>'
+ +'<label class="f">PIN ใหม่<input id="myPinNew" type="password" inputmode="numeric" maxlength="4" autocomplete="off" data-pin-draft></label>'
+ +'<label class="f">ยืนยัน PIN ใหม่<input id="myPinConfirm" type="password" inputmode="numeric" maxlength="4" autocomplete="off" data-pin-draft></label>'
+ +'<button class="btn pri" style="width:100%;margin-top:14px" data-act="myPinSave">บันทึก PIN ใหม่</button></div>';
+}
+function staffPickerModal(){
+ const list=readUsers().filter(u=>ui.staffPick&&ui.staffPick.includes(u.id)&&u.active&&u.configured);
+ return '<div class="sheet" role="dialog" aria-label="เลือกชื่อ"><div class="row between"><h2>เลือกชื่อ</h2><button class="btn sm" data-act="closeModal">✕</button></div>'
+ +'<p class="muted">เลือกชื่อผู้รับออเดอร์ เพื่อบันทึกว่าใครเป็นผู้รับออเดอร์</p><div class="grid">'
+ +list.map(u=>'<button class="btn big" data-act="chooseStaff" data-id="'+esc(u.id)+'">'+esc(u.name)+'</button>').join('')+'</div></div>';
+}
+const userActions={
+ userSave:(id)=>{
+  if(!isOwnerUser()){toast('เฉพาะเจ้าของเท่านั้นที่จัดการผู้ใช้ได้');return}
+  captureUserDrafts();
+  const card=[...document.querySelectorAll('[data-user-slot]')].find(c=>c.dataset.userSlot===id);
+  if(!card)return;
+  const list=readUsers().map(u=>Object.assign({},u));
+  const u=list.find(x=>x.id===id);if(!u)return;
+  const name=card.querySelector('[data-user-field=name]').value.trim();
+  const pin=card.querySelector('[data-user-field=pin]').value.trim();
+  const active=card.querySelector('[data-user-field=active]').checked;
+  if(!name){toast('กรุณากรอกชื่อผู้ใช้');return}
+  if(!validPin(pin)){toast('PIN ต้องเป็นตัวเลข 4 หลัก');return}
+  if(u.role==='owner'&&!active){toast('ไม่สามารถปิดการใช้งานเจ้าของคนสุดท้ายได้');return}
+  if(!u.configured)u.accountId=uid(u.id+'_');
+  Object.assign(u,{name,pin,active:u.role==='owner'?true:active,configured:true});
+  if(!writeUsers(list))return;
+  delete userDrafts[id];
+  card.dataset.dirty='0';
+  // ป้องกัน capture ก่อน render ครั้งนี้
+  card.removeAttribute('data-user-slot');
+  render();toast('บันทึกผู้ใช้ '+name+' แล้ว');
+ },
+ userClear:(id)=>{
+  if(!isOwnerUser()){toast('เฉพาะเจ้าของเท่านั้นที่จัดการผู้ใช้ได้');return}
+  const list=readUsers().map(u=>Object.assign({},u));
+  const u=list.find(x=>x.id===id);if(!u)return;
+  if(u.role==='owner'){toast('ไม่สามารถลบหรือปิดการใช้งานเจ้าของคนสุดท้ายได้');return}
+  if(!confirm('ลบผู้ใช้ '+u.name+' และล้างช่องนี้?'))return;
+  const empty={id:u.id,role:u.role,name:'',pin:'',active:false,configured:false,accountId:u.id};
+  if(!writeUsers(list.map(x=>x.id===id?empty:x)))return;
+  delete userDrafts[id];
+  const card=[...document.querySelectorAll('[data-user-slot]')].find(c=>c.dataset.userSlot===id);
+  if(card)card.removeAttribute('data-user-slot');
+  render();toast('ล้างช่องผู้ใช้แล้ว');
+ },
+ myPin:()=>{
+  if(!isOwnerUser()){toast('เจ้าของเป็นผู้กำหนด PIN ของผู้ใช้');return}
+  ui.optFor=null;ui.cartOpen=false;ui.pinFor=null;ui.receiptFor=null;ui.myPin=true;renderModal();
+ },
+ myPinSave:()=>{
+  if(!isOwnerUser()){toast('เจ้าของเป็นผู้กำหนด PIN ของผู้ใช้');return}
+  const old=document.getElementById('myPinOld').value,n=document.getElementById('myPinNew').value,c=document.getElementById('myPinConfirm').value;
+  const u=currentUser();
+  if(old!==u.pin){toast('PIN เดิมไม่ถูกต้อง');return}
+  if(!validPin(n)){toast('PIN ใหม่ต้องเป็นตัวเลข 4 หลัก');return}
+  if(n!==c){toast('PIN ใหม่ทั้งสองครั้งไม่ตรงกัน');return}
+  if(n===old){toast('กรุณาตั้ง PIN ใหม่ให้ต่างจาก PIN เดิม');return}
+  const list=readUsers().map(x=>Object.assign({},x,x.id===u.id?{pin:n}:{}));
+  if(!writeUsers(list))return;
+  delete userDrafts[u.id];
+  const card=document.querySelector('[data-user-slot="owner"]');if(card)card.removeAttribute('data-user-slot');
+  ui.myPin=false;render();toast('เปลี่ยน PIN แล้ว');
+ },
+ chooseStaff:(id)=>{
+  if(!ui.staffPick||!ui.staffPick.includes(id))return;
+  const u=readUsers().find(x=>x.id===id);
+  if(!u||!u.active||!u.configured||u.role!=='staff'||u.pin!==ui.staffPickPin){
+   closeModal();toast('ข้อมูลผู้ใช้เปลี่ยนแล้ว กรุณาใส่ PIN อีกครั้ง');return;
+  }
+  finishLogin(u);
+ }
+};
+document.addEventListener('input',markUserDirty);
+document.addEventListener('change',markUserDirty);
+
+// เมื่อเปิดใช้งานช่องว่างครั้งแรก ถ้าเจ้าของกรอกชื่อและ PIN แล้ว ให้ช่วยติ๊กเปิดใช้งาน
+document.addEventListener('input',e=>{
+ const f=e.target;
+ if(!f.dataset||f.dataset.userField!=='pin'||role!=='owner')return;
+ const card=f.closest('[data-user-slot]');if(!card)return;
+ const u=readUsers().find(x=>x.id===card.dataset.userSlot);
+ if(u&&!u.configured&&validPin(f.value)&&!card.dataset.activeTouched){
+  card.querySelector('[data-user-field=active]').checked=true;captureUserDrafts();
+ }
+});
+document.addEventListener('change',e=>{
+ if(e.target.dataset&&e.target.dataset.userField==='active'){
+  const card=e.target.closest('[data-user-slot]');if(card)card.dataset.activeTouched='1';
+ }
+});
+
+function takerLabel(o){
+ if(o&&o.id!==undefined&&o.takenBy)return o.takenBy.name;
+ return '';
+}
+function orderTakers(o){
+ if(Array.isArray(o.rounds)&&o.rounds.length){
+  const names=o.rounds.map(r=>r.takenBy&&r.takenBy.name).filter(Boolean);
+  if(names.length)return [...new Set(names)].join(', ');
+ }
+ if(o.takenBy)return o.takenBy.name;
+ return 'ไม่ระบุผู้ใช้ (ข้อมูลเดิม)';
+}
+function orderUsersHTML(o){
+ return '<div class="small">ผู้รับออเดอร์: '+esc(orderTakers(o))+'</div>'
+ +(o.paid?'<div class="small">ผู้รับเงิน: '+esc(o.paidBy?o.paidBy.name:'ไม่ระบุผู้ใช้ (ข้อมูลเดิม)')+'</div>':'');
+}
+function userSalesReport(orders){
+ const rows=new Map();
+ const get=a=>{
+  a=a||{id:'unknown',name:'ไม่ระบุผู้ใช้ (ข้อมูลเดิม)'};
+  const u=readUsers().find(x=>x.configured&&x.accountId===a.id);
+  const name=u?u.name:a.name;
+  if(!rows.has(a.id))rows.set(a.id,{id:a.id,name,taken:0,received:0,bills:0,orders:new Set()});
+  return rows.get(a.id);
+ };
+ for(const o of orders){
+  const p=get(o.paidBy);p.received+=o.total;p.bills++;
+  if(Array.isArray(o.rounds)&&o.rounds.length){
+   for(const r of o.rounds){
+    const t=get(r.takenBy||o.takenBy);
+    t.taken+=r.items.reduce((s,l)=>s+l.unit*l.qty,0);
+    t.orders.add(o.id);
+   }
+  }else{
+   const t=get(o.takenBy);t.taken+=o.total;t.orders.add(o.id);
+  }
+ }
+ const list=[...rows.values()].sort((a,b)=>(a.id==='unknown')-(b.id==='unknown')||(b.taken+b.received)-(a.taken+a.received));
+ return '<div class="card" id="userSalesReport"><h3>ยอดขายแยกตามผู้ใช้</h3><div class="small muted">นับเฉพาะบิลที่ชำระแล้วในช่วงเวลาที่เลือก ยอดรับออเดอร์แยกตามผู้รับแต่ละรอบ</div><div class="tblwrap" style="margin-top:8px"><table><thead><tr><th>ผู้ใช้</th><th class="num">บิลที่รับออเดอร์</th><th class="num">ยอดรับออเดอร์</th><th class="num">บิลที่รับเงิน</th><th class="num">ยอดรับเงิน</th></tr></thead><tbody>'
+ +(list.length?list.map(r=>'<tr data-report-user="'+esc(r.id)+'"><td>'+esc(r.name)+'</td><td class="num">'+r.orders.size+'</td><td class="num">'+baht(r.taken)+' ฿</td><td class="num">'+r.bills+'</td><td class="num">'+baht(r.received)+' ฿</td></tr>').join(''):'<tr><td colspan="5">ยังไม่มีข้อมูล</td></tr>')
+ +'</tbody></table></div></div>';
+}
+function renderHeaderUser(){
+ const box=document.getElementById('headerUser');if(!box)return;
+ const u=currentUser();
+ box.hidden=!u;
+ box.innerHTML=u?'<span class="header-user-name" title="'+esc(u.name)+'">👤 '+esc(u.name)+'</span>'
+ +(u.role==='owner'?'<button class="btn sm" data-act="myPin">เปลี่ยนรหัสของฉัน</button>':'')
+ +'<button class="btn sm" data-act="logout">ออกจากระบบ</button>':'';
+}
+
 function renderTabs(){
- document.getElementById('tabs').innerHTML=TABS.map(([k,l])=>'<button class="tab" role="tab" data-act="tab" data-v="'+k+'" aria-selected="'+(ui.view===k)+'">'+(k!=='customer'&&!(can[k]&&can[k]())?'🔒 ':'')+l+'</button>').join('')
- +(role?'<button class="tab" data-act="logout">ออก ('+ROLE_NAME[role]+')</button>':'');
+ renderHeaderUser();
+ document.getElementById('tabs').innerHTML=TABS.map(([k,l])=>'<button class="tab" role="tab" data-act="tab" data-v="'+k+'" aria-selected="'+(ui.view===k)+'">'+(k!=='customer'&&!(can[k]&&can[k]())?'🔒 ':'')+l+'</button>').join('');
 }
 function goTab(v){
  if(v!=='customer'&&!can[v]()){ui.pinFor=v;ui.pinBuf='';ui.pinErr='';renderModal();return}
@@ -544,26 +850,56 @@ function pinKey(k){
  renderModal();
 }
 function pinSubmit(){
- const r=PINS[ui.pinBuf];
- if(!r){ui.pinErr='PIN ไม่ถูกต้อง';ui.pinBuf='';renderModal();return}
- role=r;try{sessionStorage.setItem(ROLE_KEY,r)}catch(e){}
- const want=ui.pinFor;ui.pinFor=null;ui.pinBuf='';
+ if(ui.staffPick)return;
+ const pin=ui.pinBuf;
+ const matches=readUsers().filter(u=>u.configured&&u.active&&u.pin===pin);
+ if(!matches.length){ui.pinErr='PIN ไม่ถูกต้อง';ui.pinBuf='';renderModal();return}
+ if(matches.length>1){
+  ui.staffPick=matches.map(u=>u.id);ui.staffPickPin=pin;ui.pinBuf='';renderModal();return;
+ }
+ finishLogin(matches[0]);
+}
+function finishLogin(u){
+ const previous=currentUserId;
+ setSessionUser(u);
+ if(previous&&previous!==u.id){ui.staffCart=[];ui.staffTable=null;ui.staffBillId=null;}
+ userDrafts={};
+ const r=u.role;
+ const want=ui.pinFor;ui.pinFor=null;ui.pinBuf='';ui.staffPick=null;ui.staffPickPin=null;
  try{actx=actx||new (window.AudioContext||window.webkitAudioContext)()}catch(e){}
- if(want&&can[want]()){ui.view=want;closeModal();render();toast('เข้าสู่ระบบเป็น'+ROLE_NAME[r])}
+ if(want&&can[want]()){ui.view=want;closeModal();render();toast('เข้าสู่ระบบ: '+u.name)}
  else{closeModal();render();toast('PIN นี้เป็นของ'+ROLE_NAME[r]+' ไม่มีสิทธิ์เข้าหน้านี้')}
 }
-function logout(){role=null;try{sessionStorage.removeItem(ROLE_KEY)}catch(e){}ui.view='customer';render();toast('ออกจากระบบแล้ว')}
+function logout(){
+ setSessionUser(null);userDrafts={};
+ ui.view='customer';ui.ownerTab='menu';ui.myPin=false;ui.staffPick=null;ui.staffPickPin=null;
+ ui.pinFor=null;ui.staffCart=[];ui.staffTable=null;ui.staffBillId=null;
+ render();toast('ออกจากระบบแล้ว');
+}
 
 /* ---------- modal ---------- */
 let modalHTML='';
-function closeModal(){ui.optFor=null;ui.cartOpen=false;ui.pinFor=null;ui.receiptFor=null;ui.payFor=null;renderModal()}
+function closeModal(){ui.myPin=false;ui.staffPick=null;ui.staffPickPin=null;ui.optFor=null;ui.cartOpen=false;ui.pinFor=null;ui.receiptFor=null;ui.payFor=null;renderModal()}
 function renderModal(){
  const root=document.getElementById('modalRoot');let h='';
- if(ui.pinFor) h=pinModal();
+ const pinDraft={};
+ root.querySelectorAll('[data-pin-draft]').forEach(e=>pinDraft[e.id]=e.value);
+ if(ui.myPin&&role==='owner')h=myPinModal();
+ else if(ui.staffPick)h=staffPickerModal();
+ else if(ui.pinFor) h=pinModal();
  else if(ui.optFor) h=optModal();
  else if(ui.cartOpen) h=cartModal();
  else if(ui.receiptFor) h=receiptModal();
  root.innerHTML=h?'<div class="overlay" data-act="overlay">'+h+'</div>':'';
+ if(ui.myPin)root.querySelectorAll('[data-pin-draft]').forEach(e=>{if(pinDraft[e.id]!==undefined)e.value=pinDraft[e.id]});
+}
+function defaultPinHints(){
+ const hints=[];
+ for(const d of defaultUsers().filter(u=>u.configured)){
+  const u=readUsers().find(x=>x.id===d.id);
+  if(u&&u.configured&&u.active&&u.pin===d.pin)hints.push(esc(u.name)+' '+d.pin);
+ }
+ return (hints.length?hints.join(' · '):'ไม่มีการใช้ PIN เริ่มต้นแล้ว กรุณาใช้ PIN ที่ได้รับจากเจ้าของ')+'<br>';
 }
 function pinModal(){
  const keys=['1','2','3','4','5','6','7','8','9','del','0','ok'];
@@ -571,7 +907,7 @@ function pinModal(){
  +'<div class="dots" aria-label="จำนวนหลักที่ใส่">'+(ui.pinBuf.length?'●'.repeat(ui.pinBuf.length):'')+'<span class="muted">'+'○'.repeat(4-ui.pinBuf.length)+'</span></div>'
  +(ui.pinErr?'<p style="text-align:center;color:var(--warn)">'+ui.pinErr+'</p>':'')
  +'<div class="pin">'+keys.map(k=>'<button data-act="pin" data-k="'+k+'">'+(k==='del'?'⌫':k==='ok'?'ตกลง':k)+'</button>').join('')+'</div>'
- +'<div class="demo"><b>PIN ตัวอย่าง</b><br>เจ้าของ 1111 (ทุกอย่าง) · ผู้ช่วย 2222 (POS + สต็อก + แก้เมนู ไม่เห็นรายงานการเงิน) · พนักงาน 3333 (รับออเดอร์เท่านั้น)</div></div>';
+ +'<div class="demo"><b>PIN เริ่มต้นสำหรับเดโม</b><br>'+defaultPinHints()+'<div class="small">เจ้าของเป็นผู้ตั้งหรือเปลี่ยน PIN ของพนักงานในหน้า จัดการผู้ใช้</div></div></div>';
 }
 
 /* ---------- options modal ---------- */
@@ -692,6 +1028,8 @@ function appendTableRound(o,table,items,orderedBy,customer){
   o.rounds=[round];db.orders.push(o);
  }
  if(customer)round.customerName=customer.name||'';
+ round.takenBy=orderedBy==='customer'?{id:'customer',name:'ลูกค้าสั่งเอง'}:actorSnapshot();
+ if(!o.takenBy&&o.rounds.length===1)o.takenBy=Object.assign({},round.takenBy);
  consumeRound(round);o.updatedAt=round.sentAt;rebuildBill(o);
  return {o,round};
 }
@@ -752,6 +1090,7 @@ function placeOrder(){
  if(!co.name.trim()||!co.phone.trim()){toast('กรุณากรอกชื่อและเบอร์โทร');return}
  if(co.fulfill==='delivery'&&!co.address.trim()){toast('กรุณากรอกที่อยู่จัดส่ง');return}
  const o=newOrder(db,{source:'online',items:c.map(l=>Object.assign({},l))});
+ o.takenBy={id:'customer',name:'ลูกค้าสั่งเอง'};
  o.fulfill=co.fulfill;o.customer={name:co.name.trim(),phone:co.phone.trim(),address:co.fulfill==='delivery'?co.address.trim():''};o.payPref=co.pay;
  db.orders.push(o);save();
  lastOrderId=o.id;try{localStorage.setItem(LAST_KEY,o.id)}catch(e){}
@@ -849,7 +1188,7 @@ function roundsHTML(o,opts={}){
  if(!o.rounds){
   return o.items.map(l=>billLine(l)).join('');
  }
- return o.rounds.map(r=>'<div class="bill-round"><div class="row between round-head"><span><b>รอบที่ '+r.no+'</b> · '+fmtT(r.sentAt)+' น.'+(r.orderedBy==='customer'?' <span class="badge o">ลูกค้าสั่งเอง</span>':'')+'</span>'
+ return o.rounds.map(r=>'<div class="bill-round"><div class="row between round-head"><span><b>รอบที่ '+r.no+'</b> · '+fmtT(r.sentAt)+' น.'+(r.orderedBy==='customer'?' <span class="badge o">ลูกค้าสั่งเอง</span>':r.takenBy?'<div class="small muted">รับออเดอร์: '+esc(r.takenBy.name)+'</div>':'')+'</span>'
   +(opts.kitchen?'<button class="btn sm" data-act="printKitchen" data-id="'+esc(o.id)+'" data-v="'+r.no+'">🖨️ ใบสั่งครัว</button>':'')
   +'</div>'+r.items.map(billLine).join('')+'</div>').join('');
 }
@@ -889,6 +1228,7 @@ function viewStaff(){
  return h+'</div></div>';
 }
 function staffSend(){
+ refreshSession();
  if(!can.staff()||!ui.staffCart.length||!ui.staffTable)return;
  freshDb();consolidateTableBills();
  const expected=ui.staffBillId;
@@ -967,6 +1307,7 @@ function cashierDetail(o){
  let h='<div class="card" id="cashierDetail"><div class="row between"><h3>'+esc(o.no)+' · '+orderWhere(o)+'</h3><span class="badge '+(o.source==='online'?'g':'o')+'">'+SRC[o.source]+'</span></div>';
  if(o.customer) h+='<div class="small">👤 '+esc(o.customer.name)+' · 📞 '+esc(o.customer.phone)+(o.customer.address?'<br>📍 '+esc(o.customer.address):'')+'</div>';
  if(o.source==='instore')h+='<div class="small muted">เปิดบิล '+fmtDT(o.createdAt)+' น.'+customerOrderBadge(o)+'</div>';
+ h+=orderUsersHTML(o);
  h+=roundsHTML(o,{kitchen:true});
  h+='<div class="line"><b>รวม</b><b>'+baht(o.total)+' บาท</b></div>';
  h+='<div style="margin-top:8px"><b>สถานะ</b><div class="chips" style="margin-top:4px">'+STATUS.map((s,i)=>'<button class="chip" data-act="setStatus" data-id="'+o.id+'" data-v="'+i+'" aria-pressed="'+(o.status===i)+'">'+s+'</button>').join('')+'</div></div>';
@@ -998,6 +1339,7 @@ function deductStock(o){
  o.stockDeducted=true;
 }
 function pay(id,method){
+ refreshSession();
  if(!can.cashier())return;
  const shown=db.orders.find(x=>x.id===id);
  const shownTotal=shown?shown.total:null;
@@ -1013,7 +1355,7 @@ function pay(id,method){
   if(rec<o.total){toast('รับเงินไม่พอ');return}
   o.cashReceived=rec;o.change=Math.round((rec-o.total)*100)/100;
  }
- o.paid=true;o.payment=method;o.paidAt=Date.now();deductStock(o);save();
+ o.paid=true;o.payment=method;o.paidAt=Date.now();o.paidBy=actorSnapshot();deductStock(o);save();
  ui.cashInput='';ui.payMode=null;toast('ปิดบิล '+o.no+' แล้ว'+(isDineIn(o)?' · '+orderWhere(o)+' ว่างแล้ว':''));render();
  if(readPrinterSettings().autoBill)printJob('bill',{order:o});
 }
@@ -1023,10 +1365,10 @@ function receiptLines(items){
 function receiptHTML(o){
  return '<div class="receipt"><div class="c">'+(db.shop.logoImage?'<img class="receipt-logo" src="'+esc(db.shop.logoImage)+'" alt="โลโก้ร้าน">':db.shop.logo?'<div style="font-size:24px">'+esc(db.shop.logo)+'</div>':'')+'<b>'+esc(db.shop.name)+'</b><br><span style="font-size:12px">'+esc(db.shop.address)+'<br>โทร '+esc(db.shop.phone)+'</span><br><b>ใบเสร็จรับเงิน</b><br><span style="font-size:12px">(ตัวอย่าง)</span></div>'
  +'<div class="l"><span>เลขที่ '+esc(o.no)+'</span><span>'+fmtDT(o.paidAt||o.createdAt)+'</span></div><div>'+orderWhere(o)+'</div><hr>'
- +(o.rounds?o.rounds.map(r=>'<div style="font-size:12px;margin:5px 0 2px"><b>รอบที่ '+r.no+'</b> · '+fmtT(r.sentAt)+'</div>'+receiptLines(r.items)).join(''):receiptLines(o.items))
+ +(o.rounds?o.rounds.map(r=>'<div style="font-size:12px;margin:5px 0 2px"><b>รอบที่ '+r.no+'</b> · '+fmtT(r.sentAt)+(r.takenBy?' · '+esc(r.takenBy.name):'')+'</div>'+receiptLines(r.items)).join(''):receiptLines(o.items))
  +'<hr><div class="l"><b>รวมทั้งสิ้น</b><b>'+baht(o.total)+' บาท</b></div>'
  +(o.paid?'<div class="l"><span>ชำระโดย</span><span>'+PAY[o.payment]+'</span></div>'+(o.payment==='cash'?'<div class="l"><span>รับเงิน</span><span>'+baht(o.cashReceived)+'</span></div><div class="l"><span>เงินทอน</span><span>'+baht(o.change)+'</span></div>':''):'<div class="c">** ยังไม่ชำระเงิน **</div>')
- +(o.payment==='promptpay'||(!o.paid&&o.payPref==='promptpay')?promptPayInfo():'')+'<div class="c" style="margin-top:6px">ขอบคุณที่ใช้บริการครับ<br><small>เว็บตัวอย่าง ข้อมูลสมมติ</small></div></div>';
+ +orderUsersHTML(o)+(o.payment==='promptpay'||(!o.paid&&o.payPref==='promptpay')?promptPayInfo():'')+'<div class="c" style="margin-top:6px">ขอบคุณที่ใช้บริการครับ<br><small>เว็บตัวอย่าง ข้อมูลสมมติ</small></div></div>';
 }
 function receiptModal(){
  const o=db.orders.find(x=>x.id===ui.receiptFor);if(!o)return '';
@@ -1037,7 +1379,7 @@ function receiptModal(){
 function viewOwner(){
  const tabs=[['menu','เมนู'],['news','ข่าวสาร/โปรโมชั่น'],['stock','สต็อกวัตถุดิบ']];
  if(can.reports())tabs.push(['reports','รายงาน']);
- if(role==='owner'){tabs.push(['shop','ตั้งค่าร้าน']);tabs.push(['printer','ตั้งค่าเครื่องพิมพ์']);}
+ if(role==='owner'){tabs.push(['shop','ตั้งค่าร้าน']);tabs.push(['users','จัดการผู้ใช้']);tabs.push(['printer','ตั้งค่าเครื่องพิมพ์']);}
  if(!tabs.some(t=>t[0]===ui.ownerTab))ui.ownerTab='menu';
  let h='<div class="row between"><h2>เจ้าของ (หลังบ้าน)</h2><span class="badge">ผู้ใช้: '+ROLE_NAME[role]+'</span></div>';
  if(role==='assistant')h+='<div class="demo">ผู้ช่วย: แก้เมนูและสต็อกได้ แต่ไม่เห็นรายงานการเงิน</div>';
@@ -1045,6 +1387,7 @@ function viewOwner(){
  if(ui.ownerTab==='menu')h+=ownerMenu();
  else if(ui.ownerTab==='news')h+=ownerNews();
  else if(ui.ownerTab==='shop'&&role==='owner')h+=ownerShop();
+ else if(ui.ownerTab==='users'&&role==='owner')h+=ownerUsers();
  else if(ui.ownerTab==='printer'&&role==='owner')h+=ownerPrinter();
  else if(ui.ownerTab==='stock')h+=ownerStock();
  else if(ui.ownerTab==='reports'&&can.reports())h+=ownerReports();
@@ -1241,6 +1584,7 @@ function ownerReports(){
  h+='<div class="split"><div class="card"><h3>'+(ui.reportRange==='today'?'ยอดขายรายชั่วโมงวันนี้':'ยอดขายรายวัน')+'</h3>'+barChart(series)+'</div>';
  h+='<div class="card"><h3>Top 5 เมนูขายดี</h3>'+(top5.length?hbar(top5.map(t=>({label:t.name,v:t.qty,txt:t.qty+' จาน · '+baht(t.amt)+' ฿'}))):'<div class="muted">ยังไม่มีข้อมูล</div>')+'</div></div>';
  h+='<div class="split"><div class="card"><h3>เงินสด vs พร้อมเพย์</h3>'+splitBar(cash,pp,'เงินสด','พร้อมเพย์')+'</div><div class="card"><h3>ออนไลน์ vs หน้าร้าน</h3>'+splitBar(on,sum-on,'ออนไลน์','หน้าร้าน')+'</div></div>';
+ h+=userSalesReport(os);
  return h;
 }
 function cssVar(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
@@ -1296,7 +1640,7 @@ function savePrinterSettings(p){
 }
 
 function kitchenHTML(o,r){
- return '<div class="receipt kitchen-ticket"><div class="c"><b>ใบสั่งครัว</b><h2 style="margin:4px 0">'+orderWhere(o)+'</h2><b>รอบที่ '+r.no+'</b>'+(r.orderedBy==='customer'?'<div>ลูกค้าสั่งเอง</div>':'')+'</div>'
+ return '<div class="receipt kitchen-ticket"><div class="c"><b>ใบสั่งครัว</b><h2 style="margin:4px 0">'+orderWhere(o)+'</h2><b>รอบที่ '+r.no+'</b>'+(r.orderedBy==='customer'?'<div>ลูกค้าสั่งเอง</div>':r.takenBy?'<div>รับออเดอร์: '+esc(r.takenBy.name)+'</div>':'')+'</div>'
  +'<div class="l" style="margin-top:6px"><span>เลขที่ '+esc(o.no)+'</span><span>'+fmtDT(r.sentAt)+'</span></div><hr>'
  +r.items.map(l=>'<div class="l"><b>'+esc(l.name)+'</b><b>× '+l.qty+'</b></div>'+(l.optText?'<div style="padding-left:8px;margin-bottom:4px">+ '+esc(l.optText)+'</div>':'')).join('')
  +'<hr><div>'+esc(db.shop.name)+'</div></div>';
@@ -1718,6 +2062,8 @@ const printerActions={
 /* ---------- render ---------- */
 let shopDirty=false;
 function render(){
+ refreshSession();
+ captureUserDrafts();
  const draft={};
  const active=document.activeElement;
  const activeKey=active&&active.dataset?active.dataset.shop:null;
@@ -1740,6 +2086,7 @@ function render(){
   if(activeKey){const el=document.getElementById('shop-'+activeKey);if(el){el.focus({preventScroll:true});if(selStart!==null)el.setSelectionRange(selStart,selEnd)}}
  }else {shopDirty=false;cancelShopImages()}
  if(ui.view!=='owner'||ui.ownerTab!=='printer'||role!=='owner')printerDraft=null;
+ if(ui.view!=='owner'||ui.ownerTab!=='users'||role!=='owner')userDrafts={};
  updatePrinterPanels();
  document.body.dataset.paper=readPrinterSettings().paper;
  renderModal();
@@ -1751,6 +2098,7 @@ document.addEventListener('click',e=>{
  const el=e.target.closest('[data-act]');
  if(!el){return}
  const a=el.dataset.act,id=el.dataset.id,v=el.dataset.v;
+ if(refreshSession()){render();toast('สิทธิ์ผู้ใช้เปลี่ยนแล้ว กรุณาเข้าสู่ระบบอีกครั้ง');return;}
  if(a==='overlay'){if(e.target===el)closeModal();return}
  const A={
   tab:()=>goTab(v),
@@ -1801,6 +2149,11 @@ document.addEventListener('click',e=>{
    ui.co.table=String(v);rememberCustomerTable(v);renderModal();
   },
   coPay:()=>{ui.co.pay=v;renderModal()},
+  userSave:()=>userActions.userSave(id),
+  userClear:()=>userActions.userClear(id),
+  myPin:()=>userActions.myPin(),
+  myPinSave:()=>userActions.myPinSave(),
+  chooseStaff:()=>userActions.chooseStaff(id),
   placeOrder,
   table:()=>{if(!can.staff())return;freshDb();if(!validTable(v)&&!tableBills(v).length)return;selectStaffTable(v)},
   tableBack:()=>{ui.staffTable=null;ui.staffBillId=null;ui.staffCart=[];render()},
@@ -1858,7 +2211,7 @@ document.addEventListener('click',e=>{
   },
   receipt:()=>{ui.receiptFor=id;renderModal()},
   print:()=>{const o=db.orders.find(x=>x.id===id);if(o)printJob('bill',{order:o})},
-  otab:()=>{printerDraft=null;ui.ownerTab=v;ui.menuEdit=null;ui.newsEdit=null;render()},
+  otab:()=>{printerDraft=null;userDrafts={};document.querySelectorAll('#userManagement [data-user-slot]').forEach(c=>c.dataset.dirty='0');ui.ownerTab=v;ui.menuEdit=null;ui.newsEdit=null;render()},
   range:()=>{ui.reportRange=v;render()},
   menuNew:()=>{ui.menuEdit={id:null,name:'',price:0,cat:'food',emoji:'🍽️',image:'',options:[]};render();window.scrollTo(0,0)},
   menuEdit:()=>{const m=menuById(id);ui.menuEdit={id:m.id,name:m.name,price:m.price,cat:m.cat,emoji:m.emoji,image:m.image||'',options:[...(m.options||[])]};render();window.scrollTo(0,0)},
@@ -1947,7 +2300,18 @@ document.getElementById('themeBtn').addEventListener('click',()=>{
 let knownRounds=new Map(db.orders.filter(o=>!o.paid&&!o.cancelled).map(o=>[o.id,o.rounds?o.rounds.length:1]));
 let knownOpen=new Set(db.orders.filter(o=>!o.paid&&!o.cancelled).map(o=>o.id));
 let lastRaw=null;try{lastRaw=localStorage.getItem(KEY)}catch(e){}
+let seenUsersRaw=usersRaw;
 function syncCheck(){
+ let currentUsersRaw=null;try{currentUsersRaw=localStorage.getItem(USERS_KEY)}catch(e){}
+ if(currentUsersRaw!==seenUsersRaw){
+  seenUsersRaw=currentUsersRaw;
+  if(currentUsersRaw===null){usersCache=null;usersRaw=null;}
+  readUsers();
+  const changed=refreshSession();
+  if(changed){toast('ผู้ใช้นี้ถูกปิดหรือเปลี่ยนสิทธิ์ กรุณาเข้าสู่ระบบอีกครั้ง');render();}
+  else if(!Object.keys(userDrafts).length&&!ui.myPin&&(!isEditing()||ui.view==='customer'))render();
+  else renderHeaderUser();
+ }
  if(syncShop()){
   renderBranding();
   if(!shopDirty&&(!isEditing()||ui.view==='customer'))render();
@@ -1970,7 +2334,7 @@ function syncCheck(){
  if(!isEditing()&&!printerDraft)render();
  else if(fresh.length&&ui.view==='cashier')render();
 }
-window.addEventListener('storage',e=>{if(e.key===KEY||e.key===SHOP_KEY||e.key===null)syncCheck()});
+window.addEventListener('storage',e=>{if(e.key===KEY||e.key===SHOP_KEY||e.key===USERS_KEY||e.key===null)syncCheck()});
 setInterval(syncCheck,1500);
 // keep lastRaw in sync with our own saves
 const _save=save;save=function(){_save();try{lastRaw=localStorage.getItem(KEY)}catch(e){}knownOpen=new Set(db.orders.filter(o=>!o.paid&&!o.cancelled).map(o=>o.id));knownRounds=new Map(db.orders.filter(o=>!o.paid&&!o.cancelled).map(o=>[o.id,o.rounds?o.rounds.length:1]));};
