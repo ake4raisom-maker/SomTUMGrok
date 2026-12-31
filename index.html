@@ -182,6 +182,20 @@ body[data-paper="80"] .sheet .receipt{width:320px;max-width:100%}
 .upload-preview{display:flex;align-items:center;justify-content:center;height:110px;background:var(--soft);border-radius:10px;margin:9px 0;overflow:hidden;color:var(--mut)}
 .upload-preview img{max-width:100%;max-height:110px;object-fit:contain}
 .upload-preview.wide img{width:100%;height:110px;object-fit:cover}
+
+.order-type{margin-top:12px;padding:12px;border:2px solid var(--ac);border-radius:14px}
+.order-type-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.order-type-options button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:62px;padding:8px 4px;background:var(--soft);font-weight:600;font-size:16px}
+.order-type-options button[aria-pressed=true]{background:var(--ac);color:var(--acfg);border-color:var(--ac)}
+.customer-table-buttons{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px;margin:6px 0}
+.customer-table-buttons button{padding:7px 2px;background:var(--card);font-size:14px;min-height:40px}
+.customer-table-buttons button[aria-pressed=true]{background:var(--ac);color:var(--acfg);border-color:var(--ac)}
+.customer-table-buttons.many{max-height:180px;overflow:auto;padding:2px}
+.cart-clear{border-color:var(--warn)}
+.cart-item{padding:9px 0;border-bottom:1px solid var(--line);display:grid;gap:6px}
+.cart-item-head{flex-wrap:nowrap;align-items:flex-start}
+.cart-item-head>div{min-width:0;overflow-wrap:anywhere}
+.cart-remove{flex:none;min-width:36px;min-height:36px}
 </style>
 </head>
 <body>
@@ -653,8 +667,8 @@ function customerTablePicker(co){
  }
  const n=tableCount();
  h+='<label class="f" for="coTable" style="margin-top:0">เลือกโต๊ะ (โต๊ะ 1–'+n+') *</label>';
- if(n<=12){
-  h+='<div class="chips" style="margin:6px 0">';
+ {
+  h+='<div class="customer-table-buttons'+(n>12?' many':'')+'">';
   for(let i=1;i<=n;i++)h+='<button type="button" class="chip" data-act="coTable" data-v="'+i+'" aria-pressed="'+(String(co.table)===String(i))+'">โต๊ะ '+i+'</button>';
   h+='</div>';
  }
@@ -682,17 +696,27 @@ function appendTableRound(o,table,items,orderedBy,customer){
  return {o,round};
 }
 
+function cartItemHTML(l,i,kind){
+ const staff=kind==='staff';
+ return '<div class="cart-item"><div class="row between cart-item-head"><div><b>'+esc(l.name)+'</b>'+(l.optText?'<div class="small muted">'+esc(l.optText)+'</div>':'')+'</div>'
+ +'<button type="button" class="btn sm danger cart-remove" data-act="'+(staff?'staffRemove':'cartRemove')+'" data-i="'+i+'" aria-label="ลบ '+esc(l.name)+' ออกจากตะกร้า" title="ลบรายการนี้">✕</button></div>'
+ +'<div class="row between"><span class="qty"><button type="button" data-act="'+(staff?'staffQty':'cartQty')+'" data-i="'+i+'" data-v="-1" aria-label="ลดจำนวน '+esc(l.name)+'">−</button>'+l.qty
+ +'<button type="button" data-act="'+(staff?'staffQty':'cartQty')+'" data-i="'+i+'" data-v="1" aria-label="เพิ่มจำนวน '+esc(l.name)+'">+</button></span><b>'+baht(l.unit*l.qty)+' บาท</b></div></div>';
+}
 function cartModal(){
  const c=ui.custCart;
- let h='<div class="sheet" role="dialog" aria-label="ตะกร้า"><div class="row between"><h2>🛒 ตะกร้าของฉัน</h2><button class="btn sm" data-act="closeModal">✕</button></div>';
- if(!c.length) return h+'<p class="muted">ตะกร้าว่าง</p></div>';
- h+=c.map((l,i)=>'<div class="line"><span>'+esc(l.name)+(l.optText?'<div class="small muted">'+esc(l.optText)+'</div>':'')+'</span><span class="qty"><button data-act="cartQty" data-i="'+i+'" data-v="-1">−</button>'+l.qty+'<button data-act="cartQty" data-i="'+i+'" data-v="1">+</button> <b>'+baht(l.unit*l.qty)+'</b></span></div>').join('');
- h+='<div class="line"><b>รวม</b><b>'+baht(cartTotal(c))+' บาท</b></div>';
+ let h='<div class="sheet customer-cart" role="dialog" aria-label="ตะกร้า"><div class="row between"><h2>🛒 ตะกร้าของฉัน</h2><button class="btn sm" data-act="closeModal" aria-label="ปิดตะกร้า">✕</button></div>';
+ if(!c.length) return h+'<p class="muted" style="margin:20px 0">ตะกร้าว่าง</p><button class="btn pri" style="width:100%" data-act="closeModal">เลือกเมนูเพิ่ม</button></div>';
  const co=ui.co||(ui.co=defaultCustomerCheckout());
  if(URL_TABLE_LOCKED){co.fulfill='dinein';co.table=URL_TABLE_RAW;}
- h+='<h3 style="margin-top:12px">การรับอาหาร</h3><div class="chips">'+[['pickup','รับเองที่ร้าน'],['delivery','ให้ส่ง'],['dinein','ทานที่ร้าน']].map(([k,l])=>'<button class="chip" data-act="coFulfill" data-v="'+k+'" aria-pressed="'+(co.fulfill===k)+'"'+(URL_TABLE_LOCKED&&k!=='dinein'?' disabled':'')+'>'+l+'</button>').join('')+'</div>';
+ h+='<section class="order-type" id="customerOrderType"><h3 style="margin-top:0">เลือกรูปแบบการสั่งอาหาร</h3><div class="order-type-options">'
+ +[['dinein','🍽️','ทานที่ร้าน'],['pickup','🛍️','รับเอง'],['delivery','🛵','ให้ส่ง']].map(([k,icon,l])=>'<button type="button" data-act="coFulfill" data-v="'+k+'" aria-pressed="'+(co.fulfill===k)+'"'+(URL_TABLE_LOCKED&&k!=='dinein'?' disabled':'')+'><span aria-hidden="true">'+icon+'</span>'+l+'</button>').join('')+'</div>';
  if(co.fulfill==='dinein')h+=customerTablePicker(co);
- else{
+ h+='</section>';
+ h+='<div class="row between" style="margin:14px 0 6px"><h3 style="margin:0">รายการอาหาร ('+cartCount(c)+')</h3><button type="button" class="btn sm danger cart-clear" data-act="cartClear">🗑️ ล้างตะกร้า</button></div>';
+ h+=c.map((l,i)=>cartItemHTML(l,i,'cust')).join('');
+ h+='<div class="line"><b>รวม</b><b>'+baht(cartTotal(c))+' บาท</b></div>';
+ if(co.fulfill!=='dinein'){
   h+='<label class="f">ชื่อผู้สั่ง<input id="coName" data-co="name" value="'+esc(co.name)+'"></label><label class="f">เบอร์โทร<input id="coPhone" data-co="phone" inputmode="tel" value="'+esc(co.phone)+'"></label>';
   if(co.fulfill==='delivery') h+='<label class="f">ที่อยู่จัดส่ง<textarea id="coAddr" data-co="address" rows="2">'+esc(co.address)+'</textarea></label>';
  }
@@ -854,8 +878,8 @@ function viewStaff(){
  h+='<div class="split"><div><div class="card"><div class="row between"><h3>2) เลือกเมนู · <span class="badge o">'+(ui.staffTable==='กลับบ้าน'?'กลับบ้าน':'โต๊ะ '+esc(ui.staffTable))+'</span></h3><button class="btn sm" data-act="tableBack">เปลี่ยนโต๊ะ</button></div>'
   +'<div class="chips" style="margin:6px 0"><button class="chip" data-act="staffCat" data-v="food" aria-pressed="'+(ui.staffCat==='food')+'">อาหาร</button><button class="chip" data-act="staffCat" data-v="drink" aria-pressed="'+(ui.staffCat==='drink')+'">เครื่องดื่ม</button></div>'
   +'<div class="pick">'+db.menu.filter(m=>m.cat===ui.staffCat).map(m=>'<button data-act="openOpts" data-id="'+m.id+'" data-t="staff" '+(m.soldOut?'disabled':'')+'><span class="e">'+esc(m.emoji)+'</span><span>'+esc(m.name)+'</span><span class="price small">'+(m.soldOut?'หมด':baht(m.price)+' บาท')+'</span></button>').join('')+'</div></div></div>';
- h+='<div><div class="card"><h3>3) รายการรอบนี้'+(bill?' · รอบที่ '+(billRounds(bill).length+1):'')+'</h3>'
-  +(ui.staffCart.length?ui.staffCart.map((l,i)=>'<div class="line"><span>'+esc(l.name)+(l.optText?'<div class="small muted">'+esc(l.optText)+'</div>':'')+'</span><span class="qty"><button data-act="staffQty" data-i="'+i+'" data-v="-1">−</button>'+l.qty+'<button data-act="staffQty" data-i="'+i+'" data-v="1">+</button> <b>'+baht(l.unit*l.qty)+'</b></span></div>').join(''):'<p class="muted">ยังไม่ได้เลือกเมนู</p>')
+ h+='<div><div class="card" id="staffCart"><div class="row between"><h3>3) รายการรอบนี้'+(bill?' · รอบที่ '+(billRounds(bill).length+1):'')+'</h3><button type="button" class="btn sm danger cart-clear" data-act="staffClear"'+(ui.staffCart.length?'':' disabled')+'>🗑️ ล้างตะกร้า</button></div>'
+  +(ui.staffCart.length?ui.staffCart.map((l,i)=>cartItemHTML(l,i,'staff')).join(''):'<p class="muted">ยังไม่ได้เลือกเมนู</p>')
   +'<div class="line"><b>รวมรอบนี้</b><b>'+baht(cartTotal(ui.staffCart))+' บาท</b></div>'
   +(bill?'<div class="line"><b>รวมสะสมหลังส่ง</b><b>'+baht(bill.total+cartTotal(ui.staffCart))+' บาท</b></div>':'')
   +'<button class="btn grn big" style="width:100%;margin-top:10px" data-act="staffSend" '+(ui.staffCart.length?'':'disabled')+'>'+(bill?'สั่งเพิ่ม · ส่งเข้าครัว':'ส่งออเดอร์เข้าแคชเชียร์')+'</button></div>';
@@ -1743,6 +1767,27 @@ document.addEventListener('click',e=>{
   optQty:()=>{ui.optFor.qty=Math.max(1,ui.optFor.qty+(+v));renderModal()},
   optAdd:()=>{const f=ui.optFor;const m=menuById(f.menuId);const line=makeLine(m,f.qty,f.opts);addToCart(f.target==='staff'?ui.staffCart:ui.custCart,line);ui.optFor=null;renderModal();render();toast('เพิ่ม '+m.name+' แล้ว')},
   openCart:()=>{ui.cartOpen=true;renderModal()},
+  cartClear:()=>{
+   if(!ui.custCart.length)return;
+   if(!confirm('ล้างอาหารทั้งหมดออกจากตะกร้า?'))return;
+   ui.custCart=[];renderModal();render();toast('ล้างตะกร้าแล้ว');
+  },
+  cartRemove:()=>{
+   const i=Number(el.dataset.i);
+   if(!Number.isInteger(i)||i<0||i>=ui.custCart.length)return;
+   ui.custCart.splice(i,1);renderModal();render();
+  },
+  staffClear:()=>{
+   if(!can.staff()||!ui.staffCart.length)return;
+   if(!confirm('ล้างรายการที่ยังไม่ได้ส่งครัวทั้งหมด?'))return;
+   ui.staffCart=[];render();toast('ล้างรายการที่ยังไม่ได้ส่งแล้ว');
+  },
+  staffRemove:()=>{
+   if(!can.staff())return;
+   const i=Number(el.dataset.i);
+   if(!Number.isInteger(i)||i<0||i>=ui.staffCart.length)return;
+   ui.staffCart.splice(i,1);render();
+  },
   cartQty:()=>{const l=ui.custCart[+el.dataset.i];l.qty+=+v;if(l.qty<=0)ui.custCart.splice(+el.dataset.i,1);if(!ui.custCart.length)ui.cartOpen=false;renderModal();render()},
   coFulfill:()=>{
    if(!ui.co||!['pickup','delivery','dinein'].includes(v))return;
